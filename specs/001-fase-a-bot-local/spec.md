@@ -1,0 +1,74 @@
+# 001 — Fase A: bot local de prueba
+
+## Qué y por qué
+
+Pipo es un asistente por WhatsApp para una agente inmobiliaria que revende inmuebles publicados por otros agentes en grupos de WhatsApp. Pipo lee los grupos, guarda cada inmueble publicado con sus datos y foto, y cuando la agente le pide algo ("necesito un galpón de 3000 m² en Valencia"), le responde con las mejores opciones, sus fotos y el contacto de quien lo publicó.
+
+La Fase A es una prueba local: corre en la computadora de Luis, con un número de prueba y uno o pocos grupos de prueba. Sirve para validar que la lectura de grupos, la extracción con IA y las respuestas limitadas funcionan antes de tocar el número real o pagar un servidor.
+
+## Requisitos
+
+### Conexión
+
+- **RF-1** EL SISTEMA se conectará a WhatsApp con un número mediante código QR mostrado en la consola, y guardará la sesión para no pedir el QR en cada arranque.
+- **RF-28** SI una descarga o una conexión de red se corta, ENTONCES EL SISTEMA lo registrará y seguirá encendido.
+- **RF-2** SI la conexión se cae, ENTONCES EL SISTEMA intentará reconectarse solo, y SI la sesión fue cerrada desde el teléfono, ENTONCES EL SISTEMA avisará en consola que hay que volver a escanear el QR.
+
+### Lectura de grupos
+
+- **RF-3** EL SISTEMA leerá solo los grupos que la agente haya activado desde su chat. Al empezar no hay ninguno activado. Los activados se recuerdan al reiniciar. Los mensajes que la propia dueña del número publique en un grupo activado también cuentan.
+- **RF-25** CUANDO se vincule el teléfono, EL SISTEMA guardará en la computadora los mensajes antiguos que WhatsApp entregue, y también los que lleguen después, pero solo de los grupos que la agente haya activado; de los demás grupos y de los chats personales no guardará nada. La agente no tiene que reenviar nada.
+- **RF-26** EL SISTEMA no analizará mensajes por adelantado. CUANDO la agente pida algo, EL SISTEMA leerá en ese momento los mensajes aún sin leer de los grupos activados que hablen de lo pedido, empezando por los más nuevos. Los leerá todos (con un freno de 2.000 por consulta), avisará cuántos está revisando y después responderá.
+- **RF-29** SI la IA avisa que se llegó a su límite de consultas, ENTONCES EL SISTEMA dejará de leer, responderá con lo que ya tiene, dirá cuántas publicaciones quedaron sin revisar y las leerá en una próxima consulta.
+- **RF-4** CUANDO llegue un mensaje de texto o una foto con texto a un grupo permitido, EL SISTEMA usará IA para decidir si es la publicación de un inmueble y, si lo es, extraerá: tipo de inmueble, operación (venta o alquiler), zona/ciudad, metraje en m², precio y moneda, habitaciones y baños si aplica, teléfono de contacto y una descripción corta.
+- **RF-5** CUANDO un mensaje sea un inmueble, EL SISTEMA lo guardará con el grupo de origen, la fecha, el id del mensaje y el contacto de quien lo publicó. Si trae foto, guardará la foto en una carpeta local.
+- **RF-6** SI el mismo mensaje llega dos veces, ENTONCES EL SISTEMA no lo guardará duplicado.
+- **RF-7** SI la IA falla o responde algo que no se puede leer, ENTONCES EL SISTEMA registrará el error en consola, no guardará nada de ese mensaje y seguirá funcionando.
+- **RF-8** CUANDO el texto del inmueble no traiga teléfono, EL SISTEMA usará el número de quien lo publicó en el grupo; si WhatsApp no lo entrega, guardará el contacto como "no disponible".
+
+### Consultas de la agente
+
+- **RF-9** EL SISTEMA responderá consultas escritas en el chat de la dueña del número conectado consigo misma y, si se configuró un número de agente, también las que lleguen en privado desde ese número. Cualquier otro chat se ignora, incluidos los mensajes que la dueña envíe a otras personas.
+- **RF-23** CUANDO la agente escriba "grupos", EL SISTEMA le enviará la lista numerada de sus grupos marcando los activados. CUANDO escriba "revisar 1, 3" o "revisar todos" los activará, y con "quitar 2" o "quitar todos" los desactivará. CUANDO escriba "ayuda" explicará estos comandos.
+- **RF-24** EL SISTEMA nunca tratará sus propias respuestas como consultas ni como publicaciones.
+- **RF-10** CUANDO la agente escriba una consulta, EL SISTEMA usará IA para convertirla en filtros (tipo, operación, zona, metraje, precio máximo, cantidad pedida).
+- **RF-11** SI la consulta es tan vaga que no trae ni tipo de inmueble ni zona ni metraje, ENTONCES EL SISTEMA no buscará y le preguntará qué tipo de inmueble, en qué zona y de qué tamaño o precio.
+- **RF-12** EL SISTEMA ordenará los inmuebles encontrados por qué tan bien calzan con lo pedido y enviará por defecto los 5 mejores, o menos si no hay tantos. Si la agente pide otra cantidad, enviará esa cantidad con un máximo de 5, sin excepción.
+- **RF-13** CUANDO haya resultados, EL SISTEMA dirá primero "He encontrado N resultados"; si hay más de los que envía, pedirá escribir "más" para ver el siguiente bloque, con el mismo límite.
+- **RF-14** Por cada resultado EL SISTEMA reenviará, en este orden: la publicación original tal cual, sus fotos o videos (máximo 30) y el contacto del asesor que la publicó (nombre, teléfono, grupo y fecha). Entre un resultado y otro enviará una línea separadora.
+- **RF-27** CUANDO la agente pegue una solicitud completa (como las que se envían entre colegas), EL SISTEMA tomará de ella el tipo, la operación, las zonas (pueden ser varias) y el metraje mínimo o aproximado, e ignorará la fecha, la firma, los teléfonos, la empresa y la dirección de oficina de quien la escribe.
+- **RF-15** CUANDO no haya resultados, EL SISTEMA lo dirá en un solo mensaje.
+- **RF-30** EL SISTEMA pondrá 🤖 al inicio de cada mensaje de texto que escriba, para distinguirlo de lo que escribe la agente. No lo pondrá en la línea separadora ni en las publicaciones y fotos reenviadas.
+- **RF-22** EL SISTEMA se presentará como "Pipo" en sus respuestas (por ejemplo, el saludo y la pregunta de aclaración), con tono cordial y breve.
+
+### Protección contra bloqueos
+
+- **RF-16** EL SISTEMA pondrá todos los mensajes de salida en una cola con límite de velocidad configurable (por defecto: máximo 1 mensaje cada 3 segundos y máximo 20 por minuto). Ningún módulo puede enviar mensajes saltándose esa cola.
+- **RF-17** EL SISTEMA nunca escribirá en los grupos; solo lee de ellos.
+- **RF-18** SI una búsqueda encuentra más de 50 coincidencias, ENTONCES EL SISTEMA lo registrará como advertencia en consola (sin enviarlo a la agente).
+
+### Logs y seguridad
+
+- **RF-19** EL SISTEMA dejará logs en consola de cada paso (mensaje recibido, es o no inmueble, guardado con id, consulta recibida, filtros, cantidad de resultados, mensaje enviado, errores), con nivel configurable.
+- **RF-20** Los logs nunca mostrarán teléfonos completos, textos completos de mensajes ni claves. Los teléfonos se muestran enmascarados (ej.: `58412****67`).
+- **RF-21** Las claves de la IA y los números configurados vivirán en `.env`, que no se sube a Git. La sesión de WhatsApp, la base de datos y las fotos tampoco se suben a Git.
+
+## Cómo sé que está listo
+
+1. Arranco el bot, escaneo el QR con el número de prueba y en consola veo la lista de mis grupos.
+2. Le escribo "grupos" y activo un grupo de prueba con "revisar", sin tocar archivos. Publico o reenvío ahí 5 inmuebles inventados (uno con foto) y 2 mensajes que no son inmuebles. En consola veo que guardó los 5 y descartó los 2.
+3. Desde mi chat conmigo mismo escribo "necesito un galpón de 3000 metros" y recibo como máximo 3 inmuebles, cada uno en un solo mensaje, con foto si tenía y contacto.
+4. Escribo "mándame 20" y recibo como máximo 5. Escribo "más" y recibo el siguiente bloque.
+5. Escribo "busco algo" y el bot me pregunta tipo, zona y tamaño en vez de buscar.
+6. Desde otro número le escribo al bot y no responde.
+7. Las pruebas automáticas pasan (`npm test`).
+8. En los logs no aparece ningún teléfono completo ni la clave de la IA.
+
+## Fuera de alcance
+
+- Servidor VPS y funcionamiento 24/7.
+- Los 200 grupos reales y el número real de la clienta.
+- Panel web, varios usuarios, estadísticas.
+- Correr el modelo de IA en máquina propia (se usa por API).
+- Detectar que dos publicaciones distintas son el mismo inmueble.
+- Responder audios o leer fotos sin texto.
