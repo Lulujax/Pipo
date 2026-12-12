@@ -118,6 +118,11 @@ export function formatearResumen(
 
   const inicio = desde + 1;
   const fin = desde + mostrados;
+  if (desde > 0) {
+    return mostrados === 1
+      ? `Te envío el resultado ${inicio} de ${total}.`
+      : `Te envío del ${inicio} al ${fin} de ${total}.`;
+  }
   const base = `He encontrado ${total} ${total === 1 ? "resultado" : "resultados"}.`;
   if (mostrados === total) {
     return base;

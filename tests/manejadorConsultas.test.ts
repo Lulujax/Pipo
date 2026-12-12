@@ -244,7 +244,7 @@ describe("crearManejadorConsultas", () => {
     enviados = [];
     await manejador(crearMensaje({ message: { conversation: "enviame solo 1 mas" } }));
     expect(interpretar.mock.calls[1]?.[1]).toEqual({ descripcion: "galpon", mostrados: 3, total: 7, historial: [] });
-    expect(enviados[0]?.texto).toContain("Te envío del 4 al 4");
+    expect(enviados[0]?.texto).toContain("Te envío el resultado 4 de 7.");
 
     enviados = [];
     await manejador(crearMensaje({ message: { conversation: "me dijiste 3 y enviaste 2" } }));
@@ -298,7 +298,7 @@ describe("crearManejadorConsultas", () => {
     await manejador(crearMensaje({ message: { conversation: "más" } }));
     expect(enviados).toHaveLength(4);
     expect(enviados[3]?.texto).toBe("Listo, te envié todos los resultados.");
-    expect(enviados[0]?.texto).toContain("He encontrado 5 resultados. Te envío del 4 al 5.");
+    expect(enviados[0]?.texto).toContain("Te envío del 4 al 5 de 5.");
     expect(enviados[0]?.texto).not.toContain("Escribe *más*");
     expect(enviados[1]?.texto).toContain("🏢 4. Galpón");
     expect(enviados[2]?.texto).toContain("🏢 5. Galpón");

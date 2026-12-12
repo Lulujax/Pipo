@@ -82,8 +82,9 @@ describe("formateador", () => {
       "He encontrado 47 resultados. Te envío del 1 al 3. Escribe *más* para ver otros.",
     );
     expect(formatearResumen(5, 2, 3)).toBe(
-      "He encontrado 5 resultados. Te envío del 4 al 5.",
+      "Te envío del 4 al 5 de 5.",
     );
+    expect(formatearResumen(7, 1, 4)).toBe("Te envío el resultado 5 de 7.");
     expect(formatearResumen(1, 1, 0)).toBe(
       "He encontrado 1 resultado.",
     );
