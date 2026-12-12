@@ -28,11 +28,12 @@ export interface OpcionesColaEnvio {
 
 export interface ColaEnvio {
   encolar(envio: EnvioMensaje): Promise<void>;
+  encolarGrupo(envios: readonly EnvioMensaje[]): Promise<void>;
   pendientes(): number;
 }
 
 interface TareaEnvio {
-  envio: EnvioMensaje;
+  envios: EnvioMensaje[];
   resolver: () => void;
   rechazar: (error: Error) => void;
 }
@@ -200,28 +201,36 @@ export function crearColaEnvio(opciones: OpcionesColaEnvio): ColaEnvio {
         ultimoEnvioMs = momentoEnvio;
         marcasEnvios.push(momentoEnvio);
 
-        try {
-          await enviar(tarea.envio);
-          loggerInstancia.info(
-            {
-              destino: enmascararDestinoSeguro(tarea.envio.chat),
-              ...describirTexto(tarea.envio.texto),
-              tieneImagen: Boolean(tarea.envio.rutaImagen),
-            },
-            "mensaje enviado",
-          );
+        let primerError: Error | null = null;
+        for (const envio of tarea.envios) {
+          try {
+            await enviar(envio);
+            loggerInstancia.info(
+              {
+                destino: enmascararDestinoSeguro(envio.chat),
+                ...describirTexto(envio.texto),
+                tieneImagen: Boolean(envio.rutaImagen),
+                esReenvio: envio.reenviar !== undefined,
+              },
+              "mensaje enviado",
+            );
+          } catch (error) {
+            const errorNormalizado =
+              error instanceof Error ? error : new Error("Error desconocido al enviar");
+            primerError ??= errorNormalizado;
+            loggerInstancia.error(
+              {
+                destino: enmascararDestinoSeguro(envio.chat),
+                error: errorNormalizado.message,
+              },
+              "fallo al enviar mensaje",
+            );
+          }
+        }
+        if (primerError === null) {
           tarea.resolver();
-        } catch (error) {
-          const errorNormalizado =
-            error instanceof Error ? error : new Error("Error desconocido al enviar");
-          loggerInstancia.error(
-            {
-              destino: enmascararDestinoSeguro(tarea.envio.chat),
-              error: errorNormalizado.message,
-            },
-            "fallo al enviar mensaje",
-          );
-          tarea.rechazar(errorNormalizado);
+        } else {
+          tarea.rechazar(primerError);
         }
       }
     } finally {
@@ -229,26 +238,26 @@ export function crearColaEnvio(opciones: OpcionesColaEnvio): ColaEnvio {
     }
   }
 
-  return {
-    encolar(envio: EnvioMensaje): Promise<void> {
-      let envioValido: EnvioMensaje;
-      try {
-        envioValido = validarEnvio(envio);
-      } catch (error) {
-        return Promise.reject(
-          error instanceof Error ? error : new Error("Envío inválido"),
-        );
-      }
+  const encolarGrupo = (envios: readonly EnvioMensaje[]): Promise<void> => {
+    if (!Array.isArray(envios) || envios.length === 0) {
+      return Promise.reject(new Error("El grupo de envíos debe tener al menos un mensaje"));
+    }
+    let enviosValidos: EnvioMensaje[];
+    try {
+      enviosValidos = envios.map(validarEnvio);
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error("Envío inválido"));
+    }
 
-      return new Promise<void>((resolver, rechazar) => {
-        cola.push({
-          envio: envioValido,
-          resolver,
-          rechazar,
-        });
-        void procesar();
-      });
-    },
+    return new Promise<void>((resolver, rechazar) => {
+      cola.push({ envios: enviosValidos, resolver, rechazar });
+      void procesar();
+    });
+  };
+
+  return {
+    encolar: (envio: EnvioMensaje): Promise<void> => encolarGrupo([envio]),
+    encolarGrupo,
 
     pendientes(): number {
       return cola.length;

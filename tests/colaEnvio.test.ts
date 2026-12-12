@@ -201,4 +201,49 @@ describe("colaEnvio", () => {
     await expect(cola.encolar({ chat: "", texto: "Hola" })).rejects.toThrowError(/chat/);
     await expect(cola.encolar({ chat: "chat", texto: "   " })).rejects.toThrowError(/texto/);
   });
+
+  it("envía un grupo seguido y espera entre grupos", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+    const textos: string[] = [];
+    const cola = crearColaEnvio({
+      enviar: async (envio) => {
+        textos.push(envio.texto);
+      },
+      msEntreMensajes: 3000,
+      maxPorMinuto: 20,
+      logger: crearLoggerConCaptura().logger,
+    });
+    const chat = "584121234567@s.whatsapp.net";
+
+    const primero = cola.encolarGrupo([{ chat, texto: "A1" }, { chat, texto: "A2" }, { chat, texto: "A3" }]);
+    const segundo = cola.encolarGrupo([{ chat, texto: "B1" }]);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(textos).toEqual(["A1", "A2", "A3"]);
+
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(textos).toEqual(["A1", "A2", "A3", "B1"]);
+    await Promise.all([primero, segundo]);
+  });
+
+  it("rechaza un grupo vacío y sigue enviando si falla un mensaje del grupo", async () => {
+    const textos: string[] = [];
+    const cola = crearColaEnvio({
+      enviar: async (envio) => {
+        if (envio.texto === "falla") {
+          throw new Error("sin conexión");
+        }
+        textos.push(envio.texto);
+      },
+      msEntreMensajes: 0,
+      maxPorMinuto: 20,
+      logger: crearLoggerConCaptura().logger,
+    });
+    const chat = "584121234567@s.whatsapp.net";
+
+    await expect(cola.encolarGrupo([])).rejects.toThrow("al menos un mensaje");
+    await expect(cola.encolarGrupo([{ chat, texto: "falla" }, { chat, texto: "sigue" }])).rejects.toThrow("sin conexión");
+    expect(textos).toEqual(["sigue"]);
+  });
 });
