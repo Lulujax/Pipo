@@ -165,6 +165,7 @@ export async function iniciarPipo(): Promise<void> {
   const cola = crearColaEnvio({
     enviar,
     msEntreMensajes: entorno.ENVIO_MS_ENTRE_MENSAJES,
+    msDentroDelGrupo: entorno.ENVIO_MS_DENTRO_DEL_GRUPO,
     maxPorMinuto: entorno.ENVIO_MAX_POR_MINUTO,
     logger,
   });

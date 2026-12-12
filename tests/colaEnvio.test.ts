@@ -254,6 +254,41 @@ describe("colaEnvio", () => {
     ]);
   });
 
+  it("deja el tiempo configurado entre los mensajes de un mismo grupo", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+    const marcas: Array<[string, number]> = [];
+    const cola = crearColaEnvio({
+      enviar: async (envio) => {
+        marcas.push([envio.texto, Date.now()]);
+      },
+      msEntreMensajes: 7000,
+      msDentroDelGrupo: 1000,
+      maxPorMinuto: 20,
+      logger: crearLoggerConCaptura().logger,
+    });
+    const chat = "584121234567@s.whatsapp.net";
+
+    const primero = cola.encolarGrupo([{ chat, texto: "A1" }, { chat, texto: "A2" }, { chat, texto: "A3" }]);
+    const segundo = cola.encolarGrupo([{ chat, texto: "B1" }]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await Promise.all([primero, segundo]);
+
+    const inicio = Date.parse("2026-12-02T12:00:00.000Z");
+    expect(marcas).toEqual([
+      ["A1", inicio],
+      ["A2", inicio + 1000],
+      ["A3", inicio + 2000],
+      ["B1", inicio + 2000 + 7000],
+    ]);
+  });
+
+  it("rechaza un tiempo dentro del grupo negativo", () => {
+    expect(() =>
+      crearColaEnvio({ enviar: async () => {}, msEntreMensajes: 1000, msDentroDelGrupo: -1, maxPorMinuto: 5 }),
+    ).toThrow("msDentroDelGrupo");
+  });
+
   it("rechaza un grupo vacío y sigue enviando si falla un mensaje del grupo", async () => {
     const textos: string[] = [];
     const cola = crearColaEnvio({

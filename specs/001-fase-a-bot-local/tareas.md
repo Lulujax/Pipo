@@ -124,3 +124,8 @@
 - Cubre: RF-13, RF-16
 - Hecho cuando: los 3 segundos se cuentan desde que termina el inmueble anterior, y al final de cada bloque llega «Listo, te envié todos» o «Te envié X de N. Escribe *más*». Pruebas.
 - [ ] Hecha y probada
+
+## T26. Ritmo humano al enviar
+- Cubre: RF-16
+- Hecho cuando: hay 7 segundos entre un inmueble y el siguiente y 1 segundo entre los mensajes de un mismo inmueble, ambos configurables. Pruebas.
+- [ ] Hecha y probada

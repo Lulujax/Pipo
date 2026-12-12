@@ -21,6 +21,7 @@ export interface RelojCola {
 export interface OpcionesColaEnvio {
   enviar: (envio: EnvioMensaje) => Promise<void>;
   msEntreMensajes: number;
+  msDentroDelGrupo?: number;
   maxPorMinuto: number;
   reloj?: RelojCola;
   logger?: Logger;
@@ -149,6 +150,10 @@ export function crearColaEnvio(opciones: OpcionesColaEnvio): ColaEnvio {
   const reloj = opciones.reloj ?? relojSistema;
   const loggerInstancia = opciones.logger ?? loggerPorDefecto;
   const enviar = opciones.enviar;
+  const msDentroDelGrupo = opciones.msDentroDelGrupo ?? 0;
+  if (!Number.isInteger(msDentroDelGrupo) || msDentroDelGrupo < 0) {
+    throw new Error("msDentroDelGrupo debe ser un entero no negativo");
+  }
 
   const cola: TareaEnvio[] = [];
   const marcasEnvios: number[] = [];
@@ -202,7 +207,10 @@ export function crearColaEnvio(opciones: OpcionesColaEnvio): ColaEnvio {
         marcasEnvios.push(momentoEnvio);
 
         let primerError: Error | null = null;
-        for (const envio of tarea.envios) {
+        for (const [posicion, envio] of tarea.envios.entries()) {
+          if (posicion > 0 && msDentroDelGrupo > 0) {
+            await reloj.esperar(msDentroDelGrupo);
+          }
           try {
             await enviar(envio);
             loggerInstancia.info(
