@@ -17,6 +17,7 @@ export interface RepositorioMensajes {
   buscarCercanos(original: WAMessage): MensajesCercanos;
   guardar(mensajes: readonly WAMessage[]): number;
   listarPendientes(): WAMessage[];
+  contarPendientes(): number;
   marcarLeido(idMensaje: string): void;
   registrarFallo(idMensaje: string): void;
   borrarDeGruposNoActivados(): number;
@@ -130,6 +131,8 @@ export function crearRepositorioMensajes(baseDatos: Database.Database): Reposito
           )
           .all() as FilaMensaje[]
       ).map(restaurarMensaje),
+    contarPendientes: () =>
+      (baseDatos.prepare(`SELECT COUNT(*) AS total FROM mensajes_grupo WHERE ${CONDICION_PENDIENTE}`).get() as { total: number }).total,
     marcarLeido: (idMensaje) => {
       baseDatos.prepare("UPDATE mensajes_grupo SET leido = 1 WHERE idMensaje = ?").run(idMensaje);
     },

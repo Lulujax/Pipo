@@ -2,6 +2,7 @@ import type { WAMessage } from "baileys";
 import type { Logger } from "pino";
 import type { RepositorioMensajes } from "../datos/repositorioMensajes.js";
 import type { TipoInmueble } from "../dominio/inmueble.js";
+import { esErrorDeRed } from "../logs/erroresRed.js";
 import { logger as loggerPorDefecto } from "../logs/logger.js";
 import { extraerTextoMensaje } from "../whatsapp/manejadorGrupos.js";
 import { pareceInmueble } from "./pareceInmueble.js";
@@ -26,8 +27,15 @@ export type Lector = (
   alEmpezar: (porLeer: number) => void,
 ) => Promise<ResultadoLectura>;
 
-function esLimiteDeIa(error: unknown): boolean {
-  return (error as { status?: unknown } | null)?.status === CODIGO_LIMITE_IA;
+const NOMBRES_ERROR_CONEXION_IA = new Set(["APIConnectionError", "APIConnectionTimeoutError"]);
+
+function esFalloTemporal(error: unknown): boolean {
+  const estado = (error as { status?: unknown } | null)?.status;
+  if (typeof estado === "number" && (estado === CODIGO_LIMITE_IA || estado === 408 || estado >= 500)) {
+    return true;
+  }
+  const nombre = (error as { name?: unknown } | null)?.name;
+  return (typeof nombre === "string" && NOMBRES_ERROR_CONEXION_IA.has(nombre)) || esErrorDeRed(error);
 }
 
 export function crearLector(dependencias: DependenciasLector): Lector {
@@ -43,8 +51,11 @@ export function crearLector(dependencias: DependenciasLector): Lector {
       repositorio.marcarLeido(idMensaje);
       return "leido";
     } catch (error) {
-      if (esLimiteDeIa(error)) {
-        registro.warn({ idMensaje }, "la IA llegó a su límite de consultas");
+      if (esFalloTemporal(error)) {
+        registro.warn(
+          { idMensaje, estado: (error as { status?: unknown } | null)?.status },
+          "la IA o la red fallaron por un momento: dejo la publicación pendiente sin gastar intentos",
+        );
         return "limite";
       }
       repositorio.registrarFallo(idMensaje);

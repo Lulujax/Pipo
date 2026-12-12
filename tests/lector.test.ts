@@ -121,4 +121,38 @@ describe("lectura al consultar", () => {
     expect(pareceInmueble("")).toBe(false);
     expect(() => pareceInmueble(null as never)).toThrow("cadena");
   });
+
+  it("los fallos temporales de la IA (5xx, 408, corte de red) no gastan intentos ni descartan publicaciones", async () => {
+    grupos.activar(["1@g.us"]);
+    mensajes.guardar([mensaje("A", "Vendo galpón")]);
+    const errores = [
+      Object.assign(new Error("caído"), { status: 503 }),
+      Object.assign(new Error("tardó"), { status: 408 }),
+      Object.assign(new Error("Connection error."), { name: "APIConnectionError" }),
+      Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+    ];
+
+    for (const error of errores) {
+      const lector = crearLector({ repositorio: mensajes, procesar: async () => { throw error; } });
+      expect(await lector(undefined, () => {})).toEqual({ leidos: 0, sinLeer: 1 });
+    }
+    for (let intento = 0; intento < 5; intento += 1) {
+      await crearLector({ repositorio: mensajes, procesar: async () => { throw Object.assign(new Error("x"), { status: 500 }); } })(undefined, () => {});
+    }
+
+    expect(mensajes.listarPendientes()).toHaveLength(1);
+    expect(mensajes.contarPendientes()).toBe(1);
+  });
+
+  it("un error propio de la publicación sí gasta intentos y al tercero se descarta", async () => {
+    grupos.activar(["1@g.us"]);
+    mensajes.guardar([mensaje("A", "Vendo galpón")]);
+    const lector = crearLector({ repositorio: mensajes, procesar: async () => { throw new Error("texto ilegible"); } });
+
+    for (let intento = 0; intento < 3; intento += 1) {
+      await lector(undefined, () => {});
+    }
+
+    expect(mensajes.contarPendientes()).toBe(0);
+  });
 });
