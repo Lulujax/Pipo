@@ -1,0 +1,381 @@
+import { Writable } from "node:stream";
+import type { WAMessage } from "baileys";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ResultadoBusqueda } from "../src/busqueda/buscador.js";
+import { crearSesionesPaginas, type SesionesPaginas } from "../src/busqueda/sesionesPaginas.js";
+import type { InmuebleGuardado } from "../src/datos/repositorioInmuebles.js";
+import { crearFiltrosBusqueda, type FiltrosBusqueda } from "../src/dominio/filtros.js";
+import type { ColaEnvio, EnvioMensaje } from "../src/envio/colaEnvio.js";
+import type { ConsultaInterpretada } from "../src/ia/interpreteConsultas.js";
+import { crearLogger } from "../src/logs/logger.js";
+import {
+  formatearAclaracion,
+  formatearError,
+  formatearSinMas,
+  formatearSinResultados,
+} from "../src/respuestas/formateador.js";
+import { crearManejadorConsultas } from "../src/whatsapp/manejadorConsultas.js";
+
+const NUMERO_AGENTE = "584141234567";
+const CHAT_AGENTE = `${NUMERO_AGENTE}@s.whatsapp.net`;
+
+function crearInmuebleGuardado(
+  id: number,
+  sobreescritura: Partial<InmuebleGuardado> = {},
+): InmuebleGuardado {
+  return {
+    id,
+    tipo: "galpon",
+    operacion: "alquiler",
+    zona: `Zona Industrial ${id}`,
+    metrajeM2: 1000 + id * 100,
+    precio: 2500 + id * 100,
+    moneda: "USD",
+    habitaciones: null,
+    banos: 2,
+    telefonoContacto: `0414000000${id}`,
+    descripcion: `Galpón ${id}`,
+    idMensaje: `MSG-${id}`,
+    idGrupo: "120363000000000001@g.us",
+    nombreGrupo: "Grupo Industrial",
+    contactoRemitente: "584121112233",
+    rutaFoto: null,
+    publicadoEn: "2026-11-15T10:00:00.000Z",
+    ...sobreescritura,
+  };
+}
+
+function crearMensaje(campos: Record<string, unknown> = {}): WAMessage {
+  return {
+    key: {
+      id: "CONS-1",
+      remoteJid: CHAT_AGENTE,
+      fromMe: false,
+    },
+    message: {
+      conversation: "busco galpón en Valencia",
+    },
+    ...campos,
+  } as unknown as WAMessage;
+}
+
+function crearLoggerConCaptura() {
+  const lineas: string[] = [];
+  const destino = new Writable({
+    write(trozo, _codificacion, continuar) {
+      lineas.push(String(trozo));
+      continuar();
+    },
+  });
+  return {
+    logger: crearLogger("debug", destino),
+    lineas,
+  };
+}
+
+const NUMERO_PROPIO = "584249990000";
+const CHAT_PROPIO = `${NUMERO_PROPIO}@s.whatsapp.net`;
+const propias = {
+  obtenerIdentidad: () => ({ numero: NUMERO_PROPIO, lid: "777000" }),
+  fueEnviadoPorPipo: (idMensaje: string) => idMensaje === "DE-PIPO",
+  procesarComando: async (texto: string) => (texto === "grupos" ? "lista de grupos" : null),
+};
+
+describe("crearManejadorConsultas", () => {
+  let enviados: EnvioMensaje[];
+  let cola: ColaEnvio;
+  let sesiones: SesionesPaginas;
+  let interpretar: ReturnType<typeof vi.fn<(texto: string) => Promise<ConsultaInterpretada>>>;
+  let buscar: ReturnType<typeof vi.fn<(filtros: FiltrosBusqueda) => ResultadoBusqueda>>;
+  let existeArchivo: ReturnType<typeof vi.fn<(ruta: string) => boolean>>;
+
+  const crearManejador = (loggerPersonalizado = crearLoggerConCaptura().logger) =>
+    crearManejadorConsultas({
+      numeroAgente: NUMERO_AGENTE,
+      ...propias,
+      interpretar,
+      buscar,
+      sesiones,
+      cola,
+      existeArchivo,
+      logger: loggerPersonalizado,
+    });
+
+  beforeEach(() => {
+    enviados = [];
+    cola = {
+      encolar: vi.fn(async (envio: EnvioMensaje) => {
+        enviados.push(envio);
+      }),
+      pendientes: () => 0,
+    };
+    sesiones = crearSesionesPaginas();
+    interpretar = vi.fn(async () => ({
+      tipo: "busqueda" as const,
+      filtros: crearFiltrosBusqueda({ tipo: "galpon", cantidad: 3 }),
+    }));
+    buscar = vi.fn(() => ({
+      total: 0,
+      resultadosOrdenados: [],
+    }));
+    existeArchivo = vi.fn(() => false);
+  });
+
+  it("al pedir 20 envía resumen y como máximo 5 inmuebles usando rutaImagen solo si existe", async () => {
+    const lista = Array.from({ length: 8 }, (_, indice) =>
+      crearInmuebleGuardado(indice + 1, {
+        rutaFoto:
+          indice === 0
+            ? "data/fotos/existe.jpg"
+            : indice === 1
+              ? "data/fotos/faltante.jpg"
+              : null,
+      }),
+    );
+    interpretar.mockResolvedValue({
+      tipo: "busqueda",
+      filtros: crearFiltrosBusqueda({ tipo: "galpon", cantidad: 20 }),
+    });
+    buscar.mockReturnValue({
+      total: lista.length,
+      resultadosOrdenados: lista,
+    });
+    existeArchivo.mockImplementation((ruta) => ruta === "data/fotos/existe.jpg");
+
+    await crearManejador()(crearMensaje({ message: { conversation: "mándame 20 galpones" } }));
+
+    expect(enviados).toHaveLength(6);
+    expect(enviados[0]?.chat).toBe(CHAT_AGENTE);
+    expect(enviados[0]?.texto).toContain("He encontrado 8 resultados");
+    expect(enviados[0]?.texto).toContain("del 1 al 5");
+    expect(enviados[0]?.texto).toContain("Escribe *más*");
+    expect(enviados[0]?.rutaImagen).toBeUndefined();
+
+    expect(enviados[1]?.texto).toContain("🏢 1. Galpón");
+    expect(enviados[1]?.rutaImagen).toBe("data/fotos/existe.jpg");
+
+    expect(enviados[2]?.texto).toContain("🏢 2. Galpón");
+    expect(enviados[2]?.rutaImagen).toBeUndefined();
+
+    expect(enviados[5]?.texto).toContain("🏢 5. Galpón");
+  });
+
+  it("con 'más' envía el siguiente bloque con su resumen y luego informa cuando no hay más", async () => {
+    const lista = Array.from({ length: 5 }, (_, indice) => crearInmuebleGuardado(indice + 1));
+    interpretar
+      .mockResolvedValueOnce({
+        tipo: "busqueda",
+        filtros: crearFiltrosBusqueda({ tipo: "galpon", cantidad: 3 }),
+      })
+      .mockResolvedValueOnce({ tipo: "mas" })
+      .mockResolvedValueOnce({ tipo: "mas" });
+    buscar.mockReturnValue({
+      total: lista.length,
+      resultadosOrdenados: lista,
+    });
+
+    const manejador = crearManejador();
+    await manejador(crearMensaje({ message: { conversation: "galpón" } }));
+    expect(enviados).toHaveLength(4);
+    expect(enviados[0]?.texto).toContain("del 1 al 3");
+
+    enviados = [];
+    await manejador(crearMensaje({ message: { conversation: "más" } }));
+    expect(enviados).toHaveLength(3);
+    expect(enviados[0]?.texto).toContain("He encontrado 5 resultados. Te envío del 4 al 5.");
+    expect(enviados[0]?.texto).not.toContain("Escribe *más*");
+    expect(enviados[1]?.texto).toContain("🏢 4. Galpón");
+    expect(enviados[2]?.texto).toContain("🏢 5. Galpón");
+
+    enviados = [];
+    await manejador(crearMensaje({ message: { conversation: "más" } }));
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: formatearSinMas() }]);
+  });
+
+  it("'más' sin sesión previa envía formatearSinMas", async () => {
+    interpretar.mockResolvedValue({ tipo: "mas" });
+
+    await crearManejador()(crearMensaje({ message: { conversation: "más" } }));
+
+    expect(buscar).not.toHaveBeenCalled();
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: formatearSinMas() }]);
+  });
+
+  it("consulta sin resultados envía formatearSinResultados", async () => {
+    await crearManejador()(crearMensaje({ message: { conversation: "castillo en Marte" } }));
+
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: formatearSinResultados() }]);
+  });
+
+  it("consulta vaga envía la aclaración de Pipo sin buscar", async () => {
+    interpretar.mockResolvedValue({ tipo: "vaga" });
+
+    await crearManejador()(crearMensaje({ message: { conversation: "busco algo" } }));
+
+    expect(buscar).not.toHaveBeenCalled();
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: formatearAclaracion() }]);
+  });
+
+  it("error de la IA envía formatearError", async () => {
+    interpretar.mockRejectedValue(new Error("timeout de API"));
+
+    await crearManejador()(crearMensaje({ message: { conversation: "necesito local" } }));
+
+    expect(buscar).not.toHaveBeenCalled();
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: formatearError() }]);
+  });
+
+  it("ignora otro número y enmascara el JID en logs de debug", async () => {
+    const { logger, lineas } = crearLoggerConCaptura();
+    const otroNumero = "584129998877";
+
+    await crearManejador(logger)(
+      crearMensaje({
+        key: { id: "OTRO-1", remoteJid: `${otroNumero}@s.whatsapp.net`, fromMe: false },
+      }),
+    );
+
+    expect(interpretar).not.toHaveBeenCalled();
+    expect(enviados).toHaveLength(0);
+    const salida = lineas.join("\n");
+    expect(salida).toContain("58412*****77@s.whatsapp.net");
+    expect(salida).not.toContain(otroNumero);
+  });
+
+  it("responde en el chat de la dueña consigo misma, por número o por LID", async () => {
+    interpretar.mockResolvedValue({ tipo: "vaga" });
+    const manejador = crearManejador();
+
+    await manejador(crearMensaje({ key: { id: "YO-1", remoteJid: CHAT_PROPIO, fromMe: true } }));
+    await manejador(crearMensaje({ key: { id: "YO-2", remoteJid: "777000@lid", fromMe: true } }));
+
+    expect(enviados.map((envio) => envio.chat)).toEqual([CHAT_PROPIO, "777000@lid"]);
+  });
+
+  it("no responde a sus propias respuestas ni a mensajes de la dueña a terceros", async () => {
+    const manejador = crearManejador();
+
+    await manejador(crearMensaje({ key: { id: "DE-PIPO", remoteJid: CHAT_PROPIO, fromMe: true } }));
+    await manejador(crearMensaje({ key: { id: "A-OTRO", remoteJid: "584120000000@s.whatsapp.net", fromMe: true } }));
+
+    expect(interpretar).not.toHaveBeenCalled();
+    expect(enviados).toHaveLength(0);
+  });
+
+  it("responde un comando sin llamar a la IA", async () => {
+    await crearManejador()(
+      crearMensaje({ key: { id: "CMD", remoteJid: CHAT_PROPIO, fromMe: true }, message: { conversation: "grupos" } }),
+    );
+
+    expect(interpretar).not.toHaveBeenCalled();
+    expect(enviados).toEqual([{ chat: CHAT_PROPIO, texto: "lista de grupos" }]);
+  });
+
+  it("ignora mensajes propios aunque vengan del chat de la agente", async () => {
+    await crearManejador()(
+      crearMensaje({
+        key: { id: "PROPIO-1", remoteJid: CHAT_AGENTE, fromMe: true },
+      }),
+    );
+
+    expect(interpretar).not.toHaveBeenCalled();
+    expect(enviados).toHaveLength(0);
+  });
+
+  it("ignora mensajes sin clave válida o sin texto", async () => {
+    const manejador = crearManejador();
+    await manejador({} as WAMessage);
+    await manejador(crearMensaje({ message: { imageMessage: {} } }));
+
+    expect(interpretar).not.toHaveBeenCalled();
+    expect(enviados).toHaveLength(0);
+  });
+
+  it("responde al remoteJid LID cuando remoteJidAlt coincide con la agente", async () => {
+    const chatLid = "123456789@lid";
+    interpretar.mockResolvedValue({ tipo: "vaga" });
+
+    await crearManejador()(
+      crearMensaje({
+        key: {
+          id: "LID-1",
+          remoteJid: chatLid,
+          remoteJidAlt: CHAT_AGENTE,
+          fromMe: false,
+        },
+        message: { extendedTextMessage: { text: "hola" } },
+      }),
+    );
+
+    expect(enviados).toEqual([{ chat: chatLid, texto: formatearAclaracion() }]);
+  });
+
+  it("lanza error al crear el manejador con dependencias inválidas", () => {
+    expect(() =>
+      crearManejadorConsultas({
+        ...propias,
+        numeroAgente: "+58 414",
+        interpretar,
+        buscar,
+        sesiones,
+        cola,
+      }),
+    ).toThrow("solo dígitos");
+
+    expect(() =>
+      crearManejadorConsultas({
+        ...propias,
+        numeroAgente: NUMERO_AGENTE,
+        interpretar: null as unknown as (texto: string) => Promise<ConsultaInterpretada>,
+        buscar,
+        sesiones,
+        cola,
+      }),
+    ).toThrow("interpretar");
+
+    expect(() =>
+      crearManejadorConsultas({
+        ...propias,
+        numeroAgente: NUMERO_AGENTE,
+        interpretar,
+        buscar: null as unknown as (filtros: FiltrosBusqueda) => ResultadoBusqueda,
+        sesiones,
+        cola,
+      }),
+    ).toThrow("buscar");
+
+    expect(() =>
+      crearManejadorConsultas({
+        ...propias,
+        numeroAgente: NUMERO_AGENTE,
+        interpretar,
+        buscar,
+        sesiones: {} as SesionesPaginas,
+        cola,
+      }),
+    ).toThrow("sesiones");
+
+    expect(() =>
+      crearManejadorConsultas({
+        ...propias,
+        numeroAgente: NUMERO_AGENTE,
+        interpretar,
+        buscar,
+        sesiones,
+        cola: {} as ColaEnvio,
+      }),
+    ).toThrow("cola");
+
+    expect(() =>
+      crearManejadorConsultas({
+        ...propias,
+        numeroAgente: NUMERO_AGENTE,
+        interpretar,
+        buscar,
+        sesiones,
+        cola,
+        existeArchivo: "no" as unknown as (ruta: string) => boolean,
+      }),
+    ).toThrow("existeArchivo");
+  });
+});

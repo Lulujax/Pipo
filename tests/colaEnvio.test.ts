@@ -1,0 +1,204 @@
+import { Writable } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  crearColaEnvio,
+  VENTANA_MINUTO_MS,
+  type EnvioMensaje,
+} from "../src/envio/colaEnvio.js";
+import { crearLogger } from "../src/logs/logger.js";
+
+function crearLoggerConCaptura() {
+  const lineas: string[] = [];
+  const destino = new Writable({
+    write(trozo, _codificacion, continuar) {
+      lineas.push(String(trozo));
+      continuar();
+    },
+  });
+  return {
+    logger: crearLogger("info", destino),
+    lineas,
+  };
+}
+
+describe("colaEnvio", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("envía mensajes de uno en uno respetando msEntreMensajes y enmascara datos en logs", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const { logger, lineas } = crearLoggerConCaptura();
+    const marcasTiempo: number[] = [];
+    const textosRecibidos: string[] = [];
+    const enviar = vi.fn(async (envio: EnvioMensaje) => {
+      marcasTiempo.push(Date.now());
+      textosRecibidos.push(envio.texto);
+    });
+
+    const cola = crearColaEnvio({
+      enviar,
+      msEntreMensajes: 3000,
+      maxPorMinuto: 20,
+      logger,
+    });
+
+    const p1 = cola.encolar({
+      chat: "584121234567@s.whatsapp.net",
+      texto: "Primer inmueble secreto",
+      rutaImagen: "data/fotos/1.jpg",
+    });
+    const p2 = cola.encolar({
+      chat: "584121234567@s.whatsapp.net",
+      texto: "Segundo inmueble secreto",
+    });
+    const p3 = cola.encolar({
+      chat: "584121234567@s.whatsapp.net",
+      texto: "Tercer inmueble secreto",
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(enviar).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(enviar).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(enviar).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(enviar).toHaveBeenCalledTimes(3);
+
+    await Promise.all([p1, p2, p3]);
+
+    expect(textosRecibidos).toEqual([
+      "Primer inmueble secreto",
+      "Segundo inmueble secreto",
+      "Tercer inmueble secreto",
+    ]);
+    expect(marcasTiempo[1]! - marcasTiempo[0]!).toBe(3000);
+    expect(marcasTiempo[2]! - marcasTiempo[1]!).toBe(3000);
+    expect(lineas).toHaveLength(3);
+    expect(lineas[0]).toContain("58412*****67@s.whatsapp.net");
+    expect(lineas[0]).not.toContain("584121234567");
+    expect(lineas[0]).not.toContain("Primer inmueble secreto");
+  });
+
+  it("nunca supera maxPorMinuto dentro de una ventana deslizante de 60 segundos", async () => {
+    vi.useFakeTimers();
+    const inicio = 1_700_000_000_000;
+    vi.setSystemTime(inicio);
+
+    const { logger } = crearLoggerConCaptura();
+    const marcasTiempo: number[] = [];
+    const enviar = vi.fn(async () => {
+      marcasTiempo.push(Date.now());
+    });
+
+    const cola = crearColaEnvio({
+      enviar,
+      msEntreMensajes: 1000,
+      maxPorMinuto: 2,
+      logger,
+    });
+
+    const promesas = [
+      cola.encolar({ chat: "chat-a", texto: "Mensaje 1" }),
+      cola.encolar({ chat: "chat-a", texto: "Mensaje 2" }),
+      cola.encolar({ chat: "chat-a", texto: "Mensaje 3" }),
+      cola.encolar({ chat: "chat-a", texto: "Mensaje 4" }),
+    ];
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(enviar).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(VENTANA_MINUTO_MS - 1001);
+    expect(enviar).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(enviar).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(enviar).toHaveBeenCalledTimes(4);
+
+    await Promise.all(promesas);
+
+    expect(marcasTiempo).toEqual([
+      inicio,
+      inicio + 1000,
+      inicio + VENTANA_MINUTO_MS,
+      inicio + VENTANA_MINUTO_MS + 1000,
+    ]);
+  });
+
+  it("registra error, rechaza la promesa fallida y continúa con los siguientes envíos", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const { logger, lineas } = crearLoggerConCaptura();
+    const enviar = vi
+      .fn<(envio: EnvioMensaje) => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Socket desconectado"))
+      .mockResolvedValueOnce(undefined);
+
+    const cola = crearColaEnvio({
+      enviar,
+      msEntreMensajes: 0,
+      maxPorMinuto: 10,
+      logger,
+    });
+
+    const primero = cola.encolar({ chat: "584121234567@s.whatsapp.net", texto: "Uno" });
+    const segundo = cola.encolar({ chat: "584121234567@s.whatsapp.net", texto: "Dos" });
+    const tercero = cola.encolar({ chat: "584121234567@s.whatsapp.net", texto: "Tres" });
+
+    const segundoEsperado = expect(segundo).rejects.toThrowError("Socket desconectado");
+    await vi.runAllTimersAsync();
+
+    await expect(primero).resolves.toBeUndefined();
+    await segundoEsperado;
+    await expect(tercero).resolves.toBeUndefined();
+    expect(enviar).toHaveBeenCalledTimes(3);
+    expect(lineas.some((linea) => linea.includes("fallo al enviar mensaje"))).toBe(true);
+  });
+
+  it("valida opciones de creación y rechaza envíos inválidos", async () => {
+    expect(() =>
+      crearColaEnvio({
+        enviar: null as unknown as (envio: EnvioMensaje) => Promise<void>,
+        msEntreMensajes: 1000,
+        maxPorMinuto: 10,
+      }),
+    ).toThrowError(/función de envío/);
+
+    expect(() =>
+      crearColaEnvio({
+        enviar: async () => {},
+        msEntreMensajes: -1,
+        maxPorMinuto: 10,
+      }),
+    ).toThrowError(/msEntreMensajes/);
+
+    expect(() =>
+      crearColaEnvio({
+        enviar: async () => {},
+        msEntreMensajes: 1000,
+        maxPorMinuto: 0,
+      }),
+    ).toThrowError(/maxPorMinuto/);
+
+    const { logger } = crearLoggerConCaptura();
+    const cola = crearColaEnvio({
+      enviar: async () => {},
+      msEntreMensajes: 1000,
+      maxPorMinuto: 10,
+      logger,
+    });
+
+    await expect(cola.encolar({ chat: "", texto: "Hola" })).rejects.toThrowError(/chat/);
+    await expect(cola.encolar({ chat: "chat", texto: "   " })).rejects.toThrowError(/texto/);
+  });
+});

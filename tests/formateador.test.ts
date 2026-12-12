@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import type { PublicacionInmueble } from "../src/datos/repositorioInmuebles.js";
+import {
+  formatearAclaracion,
+  formatearError,
+  formatearInmueble,
+  formatearResumen,
+  marcarComoPipo,
+  SEPARADOR_RESULTADOS,
+  formatearSinMas,
+  formatearSinResultados,
+} from "../src/respuestas/formateador.js";
+
+function crearPublicacionBase(
+  sobreescritura: Partial<PublicacionInmueble> = {},
+): PublicacionInmueble {
+  return {
+    tipo: "galpon",
+    operacion: "venta",
+    zona: "Zona Industrial Castillito, Valencia",
+    metrajeM2: 3000,
+    precio: 450000,
+    moneda: "USD",
+    habitaciones: null,
+    banos: null,
+    telefonoContacto: "+58 412 1234567",
+    descripcion: "Galpón amplio",
+    idMensaje: "msg-1",
+    idGrupo: "grupo@g.us",
+    nombreGrupo: "Inmobiliaria Carabobo",
+    contactoRemitente: "584149999999",
+    rutaFoto: null,
+    publicadoEn: "2026-12-02T14:30:00.000Z",
+    ...sobreescritura,
+  };
+}
+
+describe("formateador", () => {
+  it("formatea un inmueble con todas sus líneas esperadas y sin habitaciones/baños cuando son null", () => {
+    const texto = formatearInmueble(crearPublicacionBase(), 1);
+
+    expect(texto).toBe(
+      [
+        "🏢 1. Galpón en venta — Zona Industrial Castillito, Valencia",
+        "Metraje: 3.000 m²",
+        "Precio: 450.000 USD",
+        "Contacto: +58 412 1234567",
+        "Publicado en: Inmobiliaria Carabobo, 02/12/2026",
+      ].join("\n"),
+    );
+  });
+
+  it("incluye habitaciones y baños cuando existen y usa contacto no disponible si falta", () => {
+    const texto = formatearInmueble(
+      crearPublicacionBase({
+        tipo: "apartamento",
+        operacion: "alquiler",
+        zona: "El Rosal",
+        metrajeM2: null,
+        precio: null,
+        moneda: "desconocida",
+        habitaciones: 3,
+        banos: 2,
+        telefonoContacto: null,
+        contactoRemitente: "no disponible",
+      }),
+      2,
+    );
+
+    expect(texto).toContain("🏢 2. Apartamento en alquiler — El Rosal");
+    expect(texto).toContain("Metraje: no especificado");
+    expect(texto).toContain("Precio: no especificado");
+    expect(texto).toContain("Habitaciones: 3 | Baños: 2");
+    expect(texto).toContain("Contacto: no disponible");
+  });
+
+  it("formatea el resumen con o sin invitación a escribir más según queden resultados", () => {
+    expect(formatearResumen(47, 3, 0)).toBe(
+      "He encontrado 47 resultados. Te envío del 1 al 3. Escribe *más* para ver otros.",
+    );
+    expect(formatearResumen(5, 2, 3)).toBe(
+      "He encontrado 5 resultados. Te envío del 4 al 5.",
+    );
+    expect(formatearResumen(1, 1, 0)).toBe(
+      "He encontrado 1 resultado.",
+    );
+  });
+
+  it("entrega los textos fijos de sin resultados, aclaración, error y sin más", () => {
+    expect(formatearAclaracion()).toBe(
+      "Soy Pipo 🙂 Para buscarte bien necesito un poco más: ¿qué tipo de inmueble, en qué zona y de qué tamaño o precio?",
+    );
+    expect(formatearSinResultados()).toContain("No encontré inmuebles");
+    expect(formatearError()).toContain("Pipo");
+    expect(formatearSinMas()).toContain("No hay más resultados");
+  });
+
+  it("lanza error ante parámetros inválidos en formatearInmueble y formatearResumen", () => {
+    expect(() =>
+      formatearInmueble(crearPublicacionBase(), 0),
+    ).toThrowError(/posición/);
+    expect(() =>
+      formatearInmueble(crearPublicacionBase({ publicadoEn: "invalida" }), 1),
+    ).toThrowError(/fecha/);
+    expect(() => formatearResumen(0, 1, 0)).toThrowError(/total/);
+    expect(() => formatearResumen(5, 0, 0)).toThrowError(/mostrada/);
+    expect(() => formatearResumen(5, 3, -1)).toThrowError(/inicial/);
+    expect(() => formatearResumen(5, 3, 4)).toThrowError(/superar/);
+  });
+});
+
+describe("marcarComoPipo", () => {
+  it("agrega el 🤖 una sola vez", () => {
+    expect(marcarComoPipo("Hola")).toBe("🤖 Hola");
+    expect(marcarComoPipo("🤖 Hola")).toBe("🤖 Hola");
+  });
+
+  it("deja igual el separador y rechaza lo que no es texto", () => {
+    expect(marcarComoPipo(SEPARADOR_RESULTADOS)).toBe(SEPARADOR_RESULTADOS);
+    expect(() => marcarComoPipo(null as never)).toThrowError(/cadena/);
+  });
+});
