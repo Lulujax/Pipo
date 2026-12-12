@@ -4,6 +4,7 @@ import {
   formatearAclaracion,
   formatearError,
   formatearInmueble,
+  formatearCierre,
   formatearResumen,
   marcarComoPipo,
   SEPARADOR_RESULTADOS,
@@ -118,5 +119,13 @@ describe("marcarComoPipo", () => {
   it("deja igual el separador y rechaza lo que no es texto", () => {
     expect(marcarComoPipo(SEPARADOR_RESULTADOS)).toBe(SEPARADOR_RESULTADOS);
     expect(() => marcarComoPipo(null as never)).toThrowError(/cadena/);
+  });
+
+  it("avisa al cerrar si ya envió todo o cuántos faltan", () => {
+    expect(formatearCierre(7, 7)).toBe("Listo, te envié todos los resultados.");
+    expect(formatearCierre(7, 3)).toBe("Te envié 3 de 7. Escribe *más* para ver los siguientes.");
+    expect(() => formatearCierre(0, 1)).toThrowError(/total/);
+    expect(() => formatearCierre(5, 0)).toThrowError(/enviada/);
+    expect(() => formatearCierre(5, 6)).toThrowError(/enviada/);
   });
 });

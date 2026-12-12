@@ -227,6 +227,33 @@ describe("colaEnvio", () => {
     await Promise.all([primero, segundo]);
   });
 
+  it("cuenta la espera desde que terminó el grupo anterior, aunque haya tardado en enviarse", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+    const marcas: Array<[string, number]> = [];
+    const cola = crearColaEnvio({
+      enviar: async (envio) => {
+        await new Promise((resolver) => setTimeout(resolver, 5000));
+        marcas.push([envio.texto, Date.now()]);
+      },
+      msEntreMensajes: 3000,
+      maxPorMinuto: 20,
+      logger: crearLoggerConCaptura().logger,
+    });
+    const chat = "584121234567@s.whatsapp.net";
+
+    const primero = cola.encolarGrupo([{ chat, texto: "A" }]);
+    const segundo = cola.encolarGrupo([{ chat, texto: "B" }]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await Promise.all([primero, segundo]);
+
+    const inicio = Date.parse("2026-12-02T12:00:00.000Z");
+    expect(marcas).toEqual([
+      ["A", inicio + 5000],
+      ["B", inicio + 5000 + 3000 + 5000],
+    ]);
+  });
+
   it("rechaza un grupo vacío y sigue enviando si falla un mensaje del grupo", async () => {
     const textos: string[] = [];
     const cola = crearColaEnvio({

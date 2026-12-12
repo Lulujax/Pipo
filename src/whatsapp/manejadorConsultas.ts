@@ -16,6 +16,7 @@ import {
   formatearError,
   formatearInmueble,
   formatearResumen,
+  formatearCierre,
   formatearSinBusquedaPrevia,
   formatearSinMas,
   formatearSinResultados,
@@ -177,6 +178,7 @@ async function encolarPaginaResultados(
     const separador: EnvioMensaje[] = indice > 0 ? [{ chat, texto: SEPARADOR_RESULTADOS }] : [];
     grupos.push([...separador, ...(await armarEnvios(chat, inmueble, posicion))]);
   }
+  grupos.push([{ chat, texto: formatearCierre(total, desde + resultados.length) }]);
   const envios = grupos.map((grupo) => cola.encolarGrupo(grupo));
 
   await Promise.allSettled(envios);

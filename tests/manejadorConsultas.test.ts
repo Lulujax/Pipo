@@ -152,7 +152,7 @@ describe("crearManejadorConsultas", () => {
 
     await crearManejador()(crearMensaje({ message: { conversation: "mándame 20 galpones" } }));
 
-    expect(enviados).toHaveLength(6);
+    expect(enviados).toHaveLength(7);
     expect(enviados[0]?.chat).toBe(CHAT_AGENTE);
     expect(enviados[0]?.texto).toContain("He encontrado 8 resultados");
     expect(enviados[0]?.texto).toContain("del 1 al 5");
@@ -166,6 +166,7 @@ describe("crearManejadorConsultas", () => {
     expect(enviados[2]?.rutaImagen).toBeUndefined();
 
     expect(enviados[5]?.texto).toContain("🏢 5. Galpón");
+    expect(enviados[6]?.texto).toBe("Te envié 5 de 8. Escribe *más* para ver los siguientes.");
   });
 
   it("con 'busca de nuevo' repite la última búsqueda y sin búsqueda previa pide que diga qué necesita", async () => {
@@ -207,12 +208,14 @@ describe("crearManejadorConsultas", () => {
 
     const manejador = crearManejador();
     await manejador(crearMensaje({ message: { conversation: "galpón" } }));
-    expect(enviados).toHaveLength(4);
+    expect(enviados).toHaveLength(5);
     expect(enviados[0]?.texto).toContain("del 1 al 3");
+    expect(enviados[4]?.texto).toBe("Te envié 3 de 5. Escribe *más* para ver los siguientes.");
 
     enviados = [];
     await manejador(crearMensaje({ message: { conversation: "más" } }));
-    expect(enviados).toHaveLength(3);
+    expect(enviados).toHaveLength(4);
+    expect(enviados[3]?.texto).toBe("Listo, te envié todos los resultados.");
     expect(enviados[0]?.texto).toContain("He encontrado 5 resultados. Te envío del 4 al 5.");
     expect(enviados[0]?.texto).not.toContain("Escribe *más*");
     expect(enviados[1]?.texto).toContain("🏢 4. Galpón");

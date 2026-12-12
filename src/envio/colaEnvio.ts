@@ -227,6 +227,7 @@ export function crearColaEnvio(opciones: OpcionesColaEnvio): ColaEnvio {
             );
           }
         }
+        ultimoEnvioMs = reloj.ahora();
         if (primerError === null) {
           tarea.resolver();
         } else {

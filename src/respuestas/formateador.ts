@@ -202,6 +202,19 @@ export function formatearSinBusquedaPrevia(): string {
   return "Aún no me has pedido ninguna búsqueda. Cuéntame qué inmueble necesitas.";
 }
 
+export function formatearCierre(total: number, enviadosHasta: number): string {
+  if (!Number.isInteger(total) || total < 1) {
+    throw new Error("El total de resultados debe ser un entero mayor o igual a uno");
+  }
+  if (!Number.isInteger(enviadosHasta) || enviadosHasta < 1 || enviadosHasta > total) {
+    throw new Error("La cantidad enviada debe estar entre uno y el total de resultados");
+  }
+  if (enviadosHasta === total) {
+    return "Listo, te envié todos los resultados.";
+  }
+  return `Te envié ${enviadosHasta} de ${total}. Escribe *más* para ver los siguientes.`;
+}
+
 export function formatearSinMas(): string {
   return "No hay más resultados para mostrar de tu búsqueda anterior.";
 }

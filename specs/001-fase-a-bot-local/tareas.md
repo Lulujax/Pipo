@@ -119,3 +119,8 @@
 - Cubre: RF-33
 - Hecho cuando: «busca de nuevo» repite la última búsqueda del chat; sin búsqueda previa pide que diga qué inmueble necesita. Pruebas.
 - [ ] Hecha y probada
+
+## T25. Espera real entre inmuebles y aviso de cierre
+- Cubre: RF-13, RF-16
+- Hecho cuando: los 3 segundos se cuentan desde que termina el inmueble anterior, y al final de cada bloque llega «Listo, te envié todos» o «Te envié X de N. Escribe *más*». Pruebas.
+- [ ] Hecha y probada
