@@ -1,6 +1,7 @@
 import type { WAMessage } from "baileys";
 import { describe, expect, it } from "vitest";
-import { esMensajePrivadoReciente } from "../src/whatsapp/conexion.js";
+import { DisconnectReason } from "baileys";
+import { debeReconectar, esMensajePrivadoReciente } from "../src/whatsapp/conexion.js";
 
 const AHORA_MS = 1_800_000_000_000;
 
@@ -22,5 +23,15 @@ describe("esMensajePrivadoReciente", () => {
   it("lanza error ante tiempos inválidos", () => {
     expect(() => esMensajePrivadoReciente(mensaje("1@s.whatsapp.net", 1), Number.NaN)).toThrow("válidos");
     expect(() => esMensajePrivadoReciente(mensaje("1@s.whatsapp.net", 1), AHORA_MS, 0)).toThrow("válidos");
+  });
+});
+
+describe("debeReconectar", () => {
+  it("reconecta ante cortes normales pero no si la sesión se cerró o fue reemplazada por otra copia", () => {
+    expect(debeReconectar(DisconnectReason.connectionClosed)).toBe(true);
+    expect(debeReconectar(DisconnectReason.restartRequired)).toBe(true);
+    expect(debeReconectar(null)).toBe(true);
+    expect(debeReconectar(DisconnectReason.loggedOut)).toBe(false);
+    expect(debeReconectar(DisconnectReason.connectionReplaced)).toBe(false);
   });
 });

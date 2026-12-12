@@ -45,4 +45,17 @@ describe("comandos de grupos", () => {
   it("rechaza ids que no son de grupo", () => {
     expect(() => repositorio.activar(["584121234567"])).toThrow("inválidos");
   });
+
+  it("responde el estado con lo que informa la conexión y avisa si no puede leerlo", async () => {
+    expect(await procesar("estado")).toBe("No puedo leer mi estado en este momento.");
+    expect(interpretarComando("  ESTADO ")).toEqual({ tipo: "estado" });
+
+    const conEstado = crearProcesadorComandos({
+      repositorio,
+      obtenerGrupos: async () => [],
+      obtenerEstado: () => "Estado: conectado a WhatsApp.",
+    });
+    expect(await conEstado("estado")).toBe("Estado: conectado a WhatsApp.");
+    expect(await conEstado("ayuda")).toContain("*estado*");
+  });
 });

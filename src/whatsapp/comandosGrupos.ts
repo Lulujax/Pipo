@@ -10,11 +10,13 @@ export interface GrupoDisponible {
 export type Comando =
   | { tipo: "ayuda" }
   | { tipo: "listar" }
+  | { tipo: "estado" }
   | { tipo: "activar" | "desactivar"; numeros: number[] | "todos" };
 
 export interface DependenciasComandos {
   repositorio: RepositorioGrupos;
   obtenerGrupos: () => Promise<GrupoDisponible[]>;
+  obtenerEstado?: () => string;
   logger?: Logger;
 }
 
@@ -23,6 +25,7 @@ export type ProcesadorComandos = (texto: string) => Promise<string | null>;
 export const TEXTO_AYUDA = [
   "Soy Pipo. Puedes escribirme:",
   "*grupos* para ver tus grupos",
+  "*estado* para saber si estoy conectado",
   "*revisar 1, 3* o *revisar todos* para elegir cuáles leo",
   "*quitar 2* o *quitar todos* para dejar de leerlos",
   "O pídeme un inmueble: _busco un galpón de 3000 metros en Valencia_",
@@ -34,6 +37,9 @@ export function interpretarComando(texto: string): Comando | null {
   const limpio = texto.trim().toLowerCase();
   if (limpio === "ayuda") {
     return { tipo: "ayuda" };
+  }
+  if (limpio === "estado") {
+    return { tipo: "estado" };
   }
   if (limpio === "grupos") {
     return { tipo: "listar" };
@@ -60,7 +66,7 @@ export function formatearListaGrupos(grupos: readonly GrupoDisponible[], activos
 }
 
 export function crearProcesadorComandos(dependencias: DependenciasComandos): ProcesadorComandos {
-  const { repositorio, obtenerGrupos, logger: registro = loggerPorDefecto } = dependencias;
+  const { repositorio, obtenerGrupos, obtenerEstado, logger: registro = loggerPorDefecto } = dependencias;
   if (!repositorio || typeof obtenerGrupos !== "function") {
     throw new Error("repositorio y obtenerGrupos son obligatorios");
   }
@@ -99,6 +105,9 @@ export function crearProcesadorComandos(dependencias: DependenciasComandos): Pro
     registro.info({ comando: comando.tipo }, "comando recibido");
     if (comando.tipo === "ayuda") {
       return TEXTO_AYUDA;
+    }
+    if (comando.tipo === "estado") {
+      return obtenerEstado === undefined ? "No puedo leer mi estado en este momento." : obtenerEstado();
     }
     if (comando.tipo === "listar") {
       ultimaLista = await listarOrdenados();

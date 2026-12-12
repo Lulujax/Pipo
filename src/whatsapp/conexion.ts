@@ -8,11 +8,13 @@ import makeWASocket, {
 } from "baileys";
 import qrcode from "qrcode-terminal";
 import { logger } from "../logs/logger.js";
+import { crearRastreadorActividad, type EstadoActividad } from "./actividad.js";
 import { instalarEntregaPendientes } from "./entregaPendientes.js";
 
 export const CARPETA_SESION = "auth";
 export const MS_ESPERA_RECONEXION = 5000;
 export const TIPO_MENSAJES_NUEVOS = "notify";
+export const MS_REVISION_SILENCIO = 10 * 60 * 1000;
 export const VENTANA_MENSAJE_RECIENTE_MS = 10 * 60 * 1000;
 
 export function esMensajePrivadoReciente(
@@ -35,10 +37,12 @@ export interface OpcionesConexion {
   alConectar: (socket: WASocket) => void | Promise<void>;
   alMensaje: (socket: WASocket, mensaje: WAMessage) => void | Promise<void>;
   alHistorial?: (mensajes: WAMessage[]) => void | Promise<void>;
+  alPerderSesion?: (motivo: "sesion-reemplazada" | "sesion-cerrada") => void;
 }
 
 export interface ConexionWhatsApp {
   detener: () => void;
+  estado: () => EstadoActividad;
 }
 
 export function obtenerCodigoDesconexion(estado: Partial<ConnectionState>): number | null {
@@ -50,7 +54,9 @@ export function obtenerCodigoDesconexion(estado: Partial<ConnectionState>): numb
 }
 
 export function debeReconectar(codigoDesconexion: number | null): boolean {
-  return codigoDesconexion !== DisconnectReason.loggedOut;
+  return (
+    codigoDesconexion !== DisconnectReason.loggedOut && codigoDesconexion !== DisconnectReason.connectionReplaced
+  );
 }
 
 async function registrarGruposDisponibles(socket: WASocket): Promise<void> {
@@ -84,6 +90,13 @@ export async function iniciarConexion(opciones: OpcionesConexion): Promise<Conex
 
   let detenida = false;
   let socketActual: WASocket | null = null;
+  const actividad = crearRastreadorActividad();
+  const vigilanteSilencio = setInterval(() => {
+    if (actividad.haySilencio(Date.now())) {
+      logger.warn("llevo más de 3 horas conectado sin recibir mensajes: puede que WhatsApp me haya desconectado en silencio");
+    }
+  }, MS_REVISION_SILENCIO);
+  vigilanteSilencio.unref();
 
   const conectar = async (): Promise<void> => {
     logger.info("iniciando conexión con WhatsApp");
@@ -113,12 +126,14 @@ export async function iniciarConexion(opciones: OpcionesConexion): Promise<Conex
 
       if (estado.connection === "open") {
         logger.info("conexión con WhatsApp abierta");
+        actividad.registrarConexion(true, Date.now());
         void ejecutarSinPropagar("registrar grupos", () => registrarGruposDisponibles(socket));
         void ejecutarSinPropagar("alConectar", () => opciones.alConectar(socket));
         return;
       }
 
       if (estado.connection === "close") {
+        actividad.registrarConexion(false, Date.now());
         detenerRevisionPendientes();
         manejarCierre(estado);
       }
@@ -130,6 +145,7 @@ export async function iniciarConexion(opciones: OpcionesConexion): Promise<Conex
     });
 
     socket.ev.on("messages.upsert", ({ messages, type }) => {
+      actividad.registrarMensaje(Date.now());
       logger.debug(
         { tipo: type, cantidad: messages.length, privados: messages.filter((m) => !m.key.remoteJid?.endsWith("@g.us")).length },
         "mensajes recibidos de WhatsApp",
@@ -155,11 +171,21 @@ export async function iniciarConexion(opciones: OpcionesConexion): Promise<Conex
       return;
     }
 
+    if (codigo === DisconnectReason.connectionReplaced) {
+      logger.error(
+        { codigo },
+        "otra copia de Pipo está usando esta misma sesión de WhatsApp: no me reconecto para no pelear con ella. Cierra la otra copia y vuelve a encenderme",
+      );
+      opciones.alPerderSesion?.("sesion-reemplazada");
+      return;
+    }
+
     if (!debeReconectar(codigo)) {
       logger.error(
         { codigo },
         "sesión cerrada desde el teléfono: borra la carpeta auth y vuelve a escanear",
       );
+      opciones.alPerderSesion?.("sesion-cerrada");
       return;
     }
 
@@ -175,8 +201,10 @@ export async function iniciarConexion(opciones: OpcionesConexion): Promise<Conex
   await conectar();
 
   return {
+    estado: () => actividad.estado(),
     detener: (): void => {
       detenida = true;
+      clearInterval(vigilanteSilencio);
       void socketActual?.end(undefined);
       logger.info("conexión con WhatsApp detenida");
     },
