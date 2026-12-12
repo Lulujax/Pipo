@@ -12,7 +12,7 @@ export const NIVELES_LOG = [
 
 export type NivelLog = (typeof NIVELES_LOG)[number];
 
-export const MS_DENTRO_DEL_GRUPO_POR_DEFECTO = 1000;
+export const MS_DENTRO_DEL_GRUPO_POR_DEFECTO = 0;
 export const URL_IA_POR_DEFECTO = "https://integrate.api.nvidia.com/v1";
 export const MODELO_IA_POR_DEFECTO = "nvidia/nemotron-3.5-lightning-30b-a3b";
 export const MS_ENTRE_MENSAJES_POR_DEFECTO = 7000;
@@ -83,9 +83,9 @@ const esquemaEntorno = z.object({
   ENVIO_MS_DENTRO_DEL_GRUPO: z.preprocess(
     (valor) => convertirEnteroPositivo(valor, MS_DENTRO_DEL_GRUPO_POR_DEFECTO),
     z
-      .number({ message: "debe ser un entero positivo" })
-      .int("debe ser un entero positivo")
-      .positive("debe ser mayor que cero"),
+      .number({ message: "debe ser un entero no negativo" })
+      .int("debe ser un entero no negativo")
+      .min(0, "no puede ser negativo"),
   ),
   ENVIO_MAX_POR_MINUTO: z.preprocess(
     (valor) => convertirEnteroPositivo(valor, MAX_MENSAJES_POR_MINUTO_POR_DEFECTO),

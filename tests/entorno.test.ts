@@ -90,4 +90,11 @@ describe("leerEntorno", () => {
       leerEntorno({ ...VARIABLES_MINIMAS, ENVIO_MAX_POR_MINUTO: "2.5" }),
     ).toThrowError(/ENVIO_MAX_POR_MINUTO/);
   });
+
+  it("acepta cero como espera dentro del grupo pero rechaza negativos y decimales", () => {
+    expect(leerEntorno({ ...VARIABLES_MINIMAS, ENVIO_MS_DENTRO_DEL_GRUPO: "0" }).ENVIO_MS_DENTRO_DEL_GRUPO).toBe(0);
+    expect(leerEntorno({ ...VARIABLES_MINIMAS, ENVIO_MS_DENTRO_DEL_GRUPO: "500" }).ENVIO_MS_DENTRO_DEL_GRUPO).toBe(500);
+    expect(() => leerEntorno({ ...VARIABLES_MINIMAS, ENVIO_MS_DENTRO_DEL_GRUPO: "-1" })).toThrowError(/ENVIO_MS_DENTRO_DEL_GRUPO/);
+    expect(() => leerEntorno({ ...VARIABLES_MINIMAS, ENVIO_MS_DENTRO_DEL_GRUPO: "1.5" })).toThrowError(/ENVIO_MS_DENTRO_DEL_GRUPO/);
+  });
 });
