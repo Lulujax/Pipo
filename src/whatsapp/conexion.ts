@@ -8,10 +8,28 @@ import makeWASocket, {
 } from "baileys";
 import qrcode from "qrcode-terminal";
 import { logger } from "../logs/logger.js";
+import { instalarEntregaPendientes } from "./entregaPendientes.js";
 
 export const CARPETA_SESION = "auth";
 export const MS_ESPERA_RECONEXION = 5000;
 export const TIPO_MENSAJES_NUEVOS = "notify";
+export const VENTANA_MENSAJE_RECIENTE_MS = 10 * 60 * 1000;
+
+export function esMensajePrivadoReciente(
+  mensaje: WAMessage,
+  ahoraMs: number,
+  ventanaMs: number = VENTANA_MENSAJE_RECIENTE_MS,
+): boolean {
+  if (!Number.isFinite(ahoraMs) || !Number.isFinite(ventanaMs) || ventanaMs <= 0) {
+    throw new Error("ahoraMs y ventanaMs deben ser números válidos");
+  }
+  const jid = mensaje?.key?.remoteJid;
+  const segundos = Number(mensaje?.messageTimestamp);
+  if (typeof jid !== "string" || jid.endsWith("@g.us") || !Number.isFinite(segundos) || segundos <= 0) {
+    return false;
+  }
+  return ahoraMs - segundos * 1000 <= ventanaMs;
+}
 
 export interface OpcionesConexion {
   alConectar: (socket: WASocket) => void | Promise<void>;
@@ -81,6 +99,7 @@ export async function iniciarConexion(opciones: OpcionesConexion): Promise<Conex
       shouldSyncHistoryMessage: () => true,
     });
     socketActual = socket;
+    const detenerRevisionPendientes = instalarEntregaPendientes(socket, logger);
 
     socket.ev.on("creds.update", () => {
       void ejecutarSinPropagar("guardar credenciales", saveCreds);
@@ -100,6 +119,7 @@ export async function iniciarConexion(opciones: OpcionesConexion): Promise<Conex
       }
 
       if (estado.connection === "close") {
+        detenerRevisionPendientes();
         manejarCierre(estado);
       }
     });
@@ -110,8 +130,15 @@ export async function iniciarConexion(opciones: OpcionesConexion): Promise<Conex
     });
 
     socket.ev.on("messages.upsert", ({ messages, type }) => {
+      logger.debug(
+        { tipo: type, cantidad: messages.length, privados: messages.filter((m) => !m.key.remoteJid?.endsWith("@g.us")).length },
+        "mensajes recibidos de WhatsApp",
+      );
       if (type !== TIPO_MENSAJES_NUEVOS) {
         void ejecutarSinPropagar("alHistorial", () => opciones.alHistorial?.(messages));
+        for (const mensaje of messages.filter((candidato) => esMensajePrivadoReciente(candidato, Date.now()))) {
+          void ejecutarSinPropagar("alMensaje", () => opciones.alMensaje(socket, mensaje));
+        }
         return;
       }
       for (const mensaje of messages) {
