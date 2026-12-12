@@ -1,0 +1,257 @@
+import type { WAMessage } from "baileys";
+import type { Logger } from "pino";
+import { z } from "zod";
+import { describirTexto, enmascararJid } from "../logs/enmascarar.js";
+import { logger as loggerPorDefecto } from "../logs/logger.js";
+
+export const VENTANA_MINUTO_MS = 60_000;
+
+export interface EnvioMensaje {
+  chat: string;
+  texto: string;
+  rutaImagen?: string;
+  reenviar?: WAMessage;
+}
+
+export interface RelojCola {
+  ahora(): number;
+  esperar(ms: number): Promise<void>;
+}
+
+export interface OpcionesColaEnvio {
+  enviar: (envio: EnvioMensaje) => Promise<void>;
+  msEntreMensajes: number;
+  maxPorMinuto: number;
+  reloj?: RelojCola;
+  logger?: Logger;
+}
+
+export interface ColaEnvio {
+  encolar(envio: EnvioMensaje): Promise<void>;
+  pendientes(): number;
+}
+
+interface TareaEnvio {
+  envio: EnvioMensaje;
+  resolver: () => void;
+  rechazar: (error: Error) => void;
+}
+
+const esquemaOpcionesCola = z.object({
+  msEntreMensajes: z
+    .number({ message: "msEntreMensajes debe ser un entero no negativo" })
+    .int("msEntreMensajes debe ser un entero")
+    .min(0, "msEntreMensajes no puede ser negativo"),
+  maxPorMinuto: z
+    .number({ message: "maxPorMinuto debe ser un entero positivo" })
+    .int("maxPorMinuto debe ser un entero")
+    .min(1, "maxPorMinuto debe ser al menos 1"),
+});
+
+const esquemaEnvio = z.object({
+  chat: z
+    .string({ required_error: "chat es obligatorio" })
+    .trim()
+    .min(1, "chat no puede estar vacío"),
+  texto: z
+    .string({ required_error: "texto es obligatorio" })
+    .trim()
+    .min(1, "texto no puede estar vacío"),
+  rutaImagen: z
+    .string({ message: "rutaImagen debe ser texto" })
+    .trim()
+    .min(1, "rutaImagen no puede estar vacía")
+    .optional(),
+  reenviar: z.custom<WAMessage>((valor) => typeof valor === "object" && valor !== null).optional(),
+});
+
+const relojSistema: RelojCola = {
+  ahora: () => Date.now(),
+  esperar: (ms: number) =>
+    new Promise((resolver) => {
+      setTimeout(resolver, ms);
+    }),
+};
+
+function enmascararDestinoSeguro(chat: string): string {
+  try {
+    return enmascararJid(chat);
+  } catch {
+    return `destino(${chat.length})`;
+  }
+}
+
+function validarOpciones(opciones: OpcionesColaEnvio): {
+  msEntreMensajes: number;
+  maxPorMinuto: number;
+} {
+  if (!opciones || typeof opciones !== "object") {
+    throw new Error("Las opciones de la cola de envío son obligatorias");
+  }
+  if (typeof opciones.enviar !== "function") {
+    throw new Error("La función de envío es obligatoria");
+  }
+
+  const validado = esquemaOpcionesCola.safeParse({
+    msEntreMensajes: opciones.msEntreMensajes,
+    maxPorMinuto: opciones.maxPorMinuto,
+  });
+  if (!validado.success) {
+    const detalles = validado.error.issues
+      .map((incidencia) => `${incidencia.path.join(".") || "opciones"}: ${incidencia.message}`)
+      .join("; ");
+    throw new Error(`Configuración de cola de envío inválida: ${detalles}`);
+  }
+
+  return validado.data;
+}
+
+function validarEnvio(envio: unknown): EnvioMensaje {
+  const validado = esquemaEnvio.safeParse(envio);
+  if (!validado.success) {
+    const detalles = validado.error.issues
+      .map((incidencia) => `${incidencia.path.join(".") || "envio"}: ${incidencia.message}`)
+      .join("; ");
+    throw new Error(`Envío inválido: ${detalles}`);
+  }
+
+  if (validado.data.reenviar !== undefined) {
+    return { chat: validado.data.chat, texto: validado.data.texto, reenviar: validado.data.reenviar };
+  }
+
+  if (validado.data.rutaImagen !== undefined) {
+    return {
+      chat: validado.data.chat,
+      texto: validado.data.texto,
+      rutaImagen: validado.data.rutaImagen,
+    };
+  }
+
+  return {
+    chat: validado.data.chat,
+    texto: validado.data.texto,
+  };
+}
+
+function depurarMarcasAntiguas(marcas: number[], ahoraMs: number): void {
+  while (marcas.length > 0) {
+    const primera = marcas[0];
+    if (primera === undefined || ahoraMs - primera < VENTANA_MINUTO_MS) {
+      break;
+    }
+    marcas.shift();
+  }
+}
+
+export function crearColaEnvio(opciones: OpcionesColaEnvio): ColaEnvio {
+  const { msEntreMensajes, maxPorMinuto } = validarOpciones(opciones);
+  const reloj = opciones.reloj ?? relojSistema;
+  const loggerInstancia = opciones.logger ?? loggerPorDefecto;
+  const enviar = opciones.enviar;
+
+  const cola: TareaEnvio[] = [];
+  const marcasEnvios: number[] = [];
+  let ultimoEnvioMs: number | null = null;
+  let procesando = false;
+
+  async function esperarCupoEnvio(): Promise<void> {
+    while (true) {
+      const ahoraMs = reloj.ahora();
+      depurarMarcasAntiguas(marcasEnvios, ahoraMs);
+
+      const esperaEntreMensajes =
+        ultimoEnvioMs === null
+          ? 0
+          : Math.max(0, ultimoEnvioMs + msEntreMensajes - ahoraMs);
+
+      let esperaVentana = 0;
+      if (marcasEnvios.length >= maxPorMinuto) {
+        const marcaMasAntigua = marcasEnvios[0];
+        if (marcaMasAntigua !== undefined) {
+          esperaVentana = Math.max(0, marcaMasAntigua + VENTANA_MINUTO_MS - ahoraMs);
+        }
+      }
+
+      const esperaNecesaria = Math.max(esperaEntreMensajes, esperaVentana);
+      if (esperaNecesaria <= 0) {
+        return;
+      }
+
+      await reloj.esperar(esperaNecesaria);
+    }
+  }
+
+  async function procesar(): Promise<void> {
+    if (procesando) {
+      return;
+    }
+    procesando = true;
+
+    try {
+      while (cola.length > 0) {
+        const tarea = cola.shift();
+        if (!tarea) {
+          continue;
+        }
+
+        await esperarCupoEnvio();
+
+        const momentoEnvio = reloj.ahora();
+        ultimoEnvioMs = momentoEnvio;
+        marcasEnvios.push(momentoEnvio);
+
+        try {
+          await enviar(tarea.envio);
+          loggerInstancia.info(
+            {
+              destino: enmascararDestinoSeguro(tarea.envio.chat),
+              ...describirTexto(tarea.envio.texto),
+              tieneImagen: Boolean(tarea.envio.rutaImagen),
+            },
+            "mensaje enviado",
+          );
+          tarea.resolver();
+        } catch (error) {
+          const errorNormalizado =
+            error instanceof Error ? error : new Error("Error desconocido al enviar");
+          loggerInstancia.error(
+            {
+              destino: enmascararDestinoSeguro(tarea.envio.chat),
+              error: errorNormalizado.message,
+            },
+            "fallo al enviar mensaje",
+          );
+          tarea.rechazar(errorNormalizado);
+        }
+      }
+    } finally {
+      procesando = false;
+    }
+  }
+
+  return {
+    encolar(envio: EnvioMensaje): Promise<void> {
+      let envioValido: EnvioMensaje;
+      try {
+        envioValido = validarEnvio(envio);
+      } catch (error) {
+        return Promise.reject(
+          error instanceof Error ? error : new Error("Envío inválido"),
+        );
+      }
+
+      return new Promise<void>((resolver, rechazar) => {
+        cola.push({
+          envio: envioValido,
+          resolver,
+          rechazar,
+        });
+        void procesar();
+      });
+    },
+
+    pendientes(): number {
+      return cola.length;
+    },
+  };
+}
