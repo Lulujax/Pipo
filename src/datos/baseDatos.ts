@@ -1,0 +1,83 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+
+const SQL_CREAR_TABLA_INMUEBLES = `
+  CREATE TABLE IF NOT EXISTS inmuebles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo TEXT NOT NULL,
+    operacion TEXT NOT NULL,
+    zona TEXT NOT NULL,
+    metrajeM2 REAL,
+    precio REAL,
+    moneda TEXT NOT NULL,
+    habitaciones INTEGER,
+    banos INTEGER,
+    telefonoContacto TEXT,
+    descripcion TEXT NOT NULL,
+    idMensaje TEXT NOT NULL UNIQUE,
+    idGrupo TEXT NOT NULL,
+    nombreGrupo TEXT NOT NULL,
+    contactoRemitente TEXT NOT NULL,
+    rutaFoto TEXT,
+    publicadoEn TEXT NOT NULL
+  )
+`;
+
+const SQL_CREAR_TABLA_GRUPOS_ACTIVOS = `
+  CREATE TABLE IF NOT EXISTS grupos_activos (
+    idGrupo TEXT PRIMARY KEY
+  )
+`;
+
+const SQL_CREAR_TABLA_MENSAJES_GRUPO = `
+  CREATE TABLE IF NOT EXISTS mensajes_grupo (
+    idMensaje TEXT PRIMARY KEY,
+    idGrupo TEXT NOT NULL,
+    clave TEXT NOT NULL,
+    contenido BLOB NOT NULL,
+    publicadoEn TEXT NOT NULL,
+    leido INTEGER NOT NULL DEFAULT 0,
+    intentos INTEGER NOT NULL DEFAULT 0
+  )
+`;
+
+const SQL_CREAR_TABLA_FOTOS_GRUPO = `
+  CREATE TABLE IF NOT EXISTS fotos_grupo (
+    idMensaje TEXT PRIMARY KEY,
+    idGrupo TEXT NOT NULL,
+    clave TEXT NOT NULL,
+    contenido BLOB NOT NULL,
+    publicadoEn TEXT NOT NULL
+  )
+`;
+
+const SQL_CREAR_INDICE_CANDIDATOS = `
+  CREATE INDEX IF NOT EXISTS idx_inmuebles_tipo_operacion_fecha
+  ON inmuebles (tipo, operacion, publicadoEn DESC)
+`;
+
+export function abrirBaseDatos(ruta: string): Database.Database {
+  if (typeof ruta !== "string" || ruta.trim().length === 0) {
+    throw new Error("La ruta de la base de datos no puede estar vacía");
+  }
+
+  const rutaLimpia = ruta.trim();
+  if (rutaLimpia !== ":memory:") {
+    const carpeta = path.dirname(rutaLimpia);
+    mkdirSync(carpeta, { recursive: true });
+  }
+
+  const baseDatos = new Database(rutaLimpia);
+  if (rutaLimpia !== ":memory:") {
+    baseDatos.pragma("journal_mode = WAL");
+  }
+
+  baseDatos.exec(SQL_CREAR_TABLA_INMUEBLES);
+  baseDatos.exec(SQL_CREAR_INDICE_CANDIDATOS);
+  baseDatos.exec(SQL_CREAR_TABLA_GRUPOS_ACTIVOS);
+  baseDatos.exec(SQL_CREAR_TABLA_MENSAJES_GRUPO);
+  baseDatos.exec(SQL_CREAR_TABLA_FOTOS_GRUPO);
+
+  return baseDatos;
+}
