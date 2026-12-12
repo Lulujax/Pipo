@@ -9,16 +9,23 @@ import { MAX_RESULTADOS, type FiltrosBusqueda } from "../dominio/filtros.js";
 import type { ColaEnvio, EnvioMensaje } from "../envio/colaEnvio.js";
 import type { ConsultaInterpretada } from "../ia/interpreteConsultas.js";
 import { describirTexto, enmascararJid } from "../logs/enmascarar.js";
+import { empiezaConSaludo } from "../ia/interpreteConsultas.js";
 import { logger as loggerPorDefecto } from "../logs/logger.js";
 import {
   formatearAclaracion,
   formatearError,
   formatearInmueble,
   formatearResumen,
+  formatearSinBusquedaPrevia,
   formatearSinMas,
   formatearSinResultados,
   formatearFaltantes,
+  formatearFueraDeTema,
+  formatearGracias,
+  formatearSaludo,
+  formatearSaludoBreve,
   formatearRevisando,
+  PREFIJO_PIPO,
   SEPARADOR_RESULTADOS,
 } from "../respuestas/formateador.js";
 import type { ArmadorResultados } from "../respuestas/armadorResultados.js";
@@ -44,6 +51,26 @@ export interface DependenciasManejadorConsultas {
 }
 
 export type ManejadorConsultas = (mensaje: WAMessage) => Promise<void>;
+
+const ENCABEZADO_CONTACTO = "Contacto del asesor encargado";
+
+export function pareceMensajeDePipo(mensaje: WAMessage, texto: string): boolean {
+  if (typeof texto !== "string") {
+    throw new Error("El texto debe ser una cadena de texto");
+  }
+  const contenido = mensaje?.message as
+    | { extendedTextMessage?: { contextInfo?: { isForwarded?: boolean | null } | null } | null }
+    | null
+    | undefined;
+  const reenviado = contenido?.extendedTextMessage?.contextInfo?.isForwarded === true;
+  const limpio = texto.trim();
+  return (
+    reenviado ||
+    limpio.startsWith(PREFIJO_PIPO.trim()) ||
+    limpio === SEPARADOR_RESULTADOS ||
+    limpio.includes(ENCABEZADO_CONTACTO)
+  );
+}
 
 const esquemaMensajeConsulta = z.object({
   key: z.object({
@@ -90,7 +117,11 @@ function validarDependencias(dependencias: DependenciasManejadorConsultas): stri
   ) {
     throw new Error("sesiones debe ser una instancia válida");
   }
-  if (!dependencias.cola || typeof dependencias.cola.encolar !== "function") {
+  if (
+    !dependencias.cola ||
+    typeof dependencias.cola.encolar !== "function" ||
+    typeof dependencias.cola.encolarGrupo !== "function"
+  ) {
     throw new Error("cola debe ser una instancia válida");
   }
   if (
@@ -136,19 +167,17 @@ async function encolarPaginaResultados(
     throw new Error("La página de resultados excede el máximo permitido");
   }
 
-  const mensajes: EnvioMensaje[] = [{ chat, texto: formatearResumen(total, resultados.length, desde) }];
+  const grupos: EnvioMensaje[][] = [[{ chat, texto: formatearResumen(total, resultados.length, desde) }]];
   for (const [indice, inmueble] of resultados.entries()) {
     const posicion = desde + indice + 1;
     if (armarEnvios === undefined) {
-      mensajes.push(construirEnvioInmueble(chat, inmueble, posicion, existeArchivo));
+      grupos.push([construirEnvioInmueble(chat, inmueble, posicion, existeArchivo)]);
       continue;
     }
-    if (indice > 0) {
-      mensajes.push({ chat, texto: SEPARADOR_RESULTADOS });
-    }
-    mensajes.push(...(await armarEnvios(chat, inmueble, posicion)));
+    const separador: EnvioMensaje[] = indice > 0 ? [{ chat, texto: SEPARADOR_RESULTADOS }] : [];
+    grupos.push([...separador, ...(await armarEnvios(chat, inmueble, posicion))]);
   }
-  const envios = mensajes.map((mensaje) => cola.encolar(mensaje));
+  const envios = grupos.map((grupo) => cola.encolarGrupo(grupo));
 
   await Promise.allSettled(envios);
 }
@@ -170,6 +199,8 @@ export function crearManejadorConsultas(
     ponerAlDia = async () => ({ sinLeer: 0 }),
     logger: registro = loggerPorDefecto,
   } = dependencias;
+
+  const ultimasBusquedas = new Map<string, FiltrosBusqueda>();
 
   const responderMas = async (chat: string): Promise<void> => {
     const pagina = sesiones.siguientePagina(chat);
@@ -205,6 +236,7 @@ export function crearManejadorConsultas(
     chat: string,
     filtros: FiltrosBusqueda,
   ): Promise<void> => {
+    ultimasBusquedas.set(chat, filtros);
     const { sinLeer } = await ponerAlDia(filtros, (porLeer) => {
       void cola.encolar({ chat, texto: formatearRevisando(porLeer) }).catch(() => {});
     });
@@ -283,6 +315,11 @@ export function crearManejadorConsultas(
       return;
     }
 
+    if (pareceMensajeDePipo(mensaje, texto)) {
+      registro.debug({ chat: enmascararChatSeguro(chat) }, "respuesta propia de Pipo reconocida por su contenido, ignorada");
+      return;
+    }
+
     registro.info(
       { chat: enmascararChatSeguro(chat), ...describirTexto(texto) },
       "consulta de agente recibida",
@@ -302,6 +339,31 @@ export function crearManejadorConsultas(
         return;
       }
 
+      if (interpretacion.tipo === "repetir") {
+        const anterior = ultimasBusquedas.get(chat);
+        if (anterior === undefined) {
+          await Promise.allSettled([cola.encolar({ chat, texto: formatearSinBusquedaPrevia() })]);
+          return;
+        }
+        registro.info({ chat: enmascararChatSeguro(chat) }, "repitiendo la última búsqueda");
+        await responderBusqueda(chat, anterior);
+        return;
+      }
+
+      const respuestaSimple = {
+        saludo: formatearSaludo,
+        gracias: formatearGracias,
+        otro: formatearFueraDeTema,
+      }[interpretacion.tipo as string];
+      if (respuestaSimple !== undefined) {
+        registro.info(
+          { chat: enmascararChatSeguro(chat), tipo: interpretacion.tipo },
+          "respuesta cordial sin buscar",
+        );
+        await Promise.allSettled([cola.encolar({ chat, texto: respuestaSimple() })]);
+        return;
+      }
+
       if (interpretacion.tipo === "vaga") {
         registro.info(
           { chat: enmascararChatSeguro(chat) },
@@ -313,6 +375,12 @@ export function crearManejadorConsultas(
         return;
       }
 
+      if (interpretacion.tipo !== "busqueda") {
+        return;
+      }
+      if (empiezaConSaludo(texto)) {
+        await Promise.allSettled([cola.encolar({ chat, texto: formatearSaludoBreve() })]);
+      }
       await responderBusqueda(chat, interpretacion.filtros);
     } catch (error) {
       const mensajeError = error instanceof Error ? error.message : "Error desconocido";

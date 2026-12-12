@@ -170,6 +170,22 @@ export function formatearFaltantes(sinLeer: number): string {
   return `Me faltaron ${sinLeer} publicaciones por revisar. Repite la búsqueda en un rato para completarlas.`;
 }
 
+export function formatearSaludo(): string {
+  return "¡Hola! Soy Pipo, tu asistente para buscar inmuebles en tus grupos. Dime qué necesitas, por ejemplo: «busco 2 galpones en la zona industrial».";
+}
+
+export function formatearSaludoBreve(): string {
+  return "¡Hola! Con mucho gusto te ayudo.";
+}
+
+export function formatearGracias(): string {
+  return "¡Con mucho gusto! Aquí estaré cuando necesites buscar otro inmueble.";
+}
+
+export function formatearFueraDeTema(): string {
+  return "Con mucho gusto te atendería, pero vine a trabajar buscando inmuebles. Te pido por favor que no malgastemos el uso de la IA en otros temas. Cuéntame qué inmueble necesitas y me pongo manos a la obra.";
+}
+
 export function formatearSinResultados(): string {
   return "Soy Pipo. No encontré inmuebles que coincidan con tu búsqueda. Prueba con otra zona, metraje o precio.";
 }
@@ -180,6 +196,10 @@ export function formatearAclaracion(): string {
 
 export function formatearError(): string {
   return "Soy Pipo. Tuve un problema momentáneo procesando tu consulta. Por favor, inténtalo de nuevo en un momento.";
+}
+
+export function formatearSinBusquedaPrevia(): string {
+  return "Aún no me has pedido ninguna búsqueda. Cuéntame qué inmueble necesitas.";
 }
 
 export function formatearSinMas(): string {

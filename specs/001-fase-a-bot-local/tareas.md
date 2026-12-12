@@ -99,3 +99,23 @@
 - Cubre: RF-30
 - Hecho cuando: cada respuesta de texto empieza con 🤖, sin duplicarlo y sin marcar el separador ni los reenvíos. Pruebas.
 - [ ] Hecha y probada
+
+## T21. Saludo cordial y temas fuera de lugar
+- Cubre: RF-31, RF-32
+- Hecho cuando: un saludo o un gracias recibe respuesta cordial sin usar la IA, una búsqueda con saludo se saluda primero, y un tema ajeno recibe el aviso amable de que Pipo vino a trabajar. Pruebas.
+- [ ] Hecha y probada
+
+## T22. Enviar cada inmueble de una vez
+- Cubre: RF-14, RF-16
+- Hecho cuando: la publicación, sus fotos y el contacto de un inmueble salen seguidos, y entre un inmueble y el siguiente hay separador y 3 segundos de espera. Pruebas.
+- [ ] Hecha y probada
+
+## T23. Solo los grupos que la agente elige
+- Cubre: RF-25
+- Hecho cuando: al arrancar y al cambiar la selección se borran los mensajes de grupos no activados, y las búsquedas solo devuelven inmuebles de grupos activados. Pruebas.
+- [ ] Hecha y probada
+
+## T24. Repetir la última búsqueda
+- Cubre: RF-33
+- Hecho cuando: «busca de nuevo» repite la última búsqueda del chat; sin búsqueda previa pide que diga qué inmueble necesita. Pruebas.
+- [ ] Hecha y probada

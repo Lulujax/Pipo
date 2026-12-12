@@ -14,20 +14,67 @@ import { extraerJson } from "./extraerJson.js";
 
 export type ConsultaInterpretada =
   | { tipo: "mas" }
+  | { tipo: "repetir" }
   | { tipo: "vaga" }
+  | { tipo: "saludo" }
+  | { tipo: "gracias" }
+  | { tipo: "otro" }
   | { tipo: "busqueda"; filtros: FiltrosBusqueda };
 
 const COMANDOS_MAS = new Set(["mas", "ver mas", "siguientes"]);
+
+const FRASES_REPETIR = new Set([
+  "busca de nuevo",
+  "buscar de nuevo",
+  "busca otra vez",
+  "buscar otra vez",
+  "de nuevo",
+  "otra vez",
+  "repite",
+  "repite la busqueda",
+  "repetir busqueda",
+  "repetir la busqueda",
+  "busca lo mismo",
+  "busca nuevamente",
+  "buscame de nuevo",
+]);
+
+const PALABRAS_SALUDO = ["hola", "holaa", "buenas", "buenos dias", "buenas tardes", "buenas noches", "hey", "saludos", "buen dia"];
+const FRASES_SOLO_SALUDO = new Set([
+  ...PALABRAS_SALUDO,
+  "hola buenas",
+  "hola buenos dias",
+  "hola buenas tardes",
+  "hola buenas noches",
+  "hola como estas",
+  "hola como estas hoy",
+  "como estas",
+  "como andas",
+]);
+const FRASES_GRACIAS = new Set(["gracias", "muchas gracias", "mil gracias", "gracias pipo", "ok gracias", "listo gracias"]);
+
+function quitarNombreDelBot(textoNormalizado: string): string {
+  return textoNormalizado.replace(/\b(pipo|por favor|porfavor|porfa|plis)\b/g, "").replace(/\s+/g, " ").trim();
+}
+
+export function empiezaConSaludo(texto: string): boolean {
+  if (typeof texto !== "string") {
+    throw new Error("El texto debe ser una cadena de texto");
+  }
+  const normalizado = normalizarTextoComando(texto);
+  return PALABRAS_SALUDO.some((saludo) => normalizado === saludo || normalizado.startsWith(`${saludo} `));
+}
 
 export const INSTRUCCION_SISTEMA_INTERPRETE = [
   "Eres un asistente que interpreta consultas de búsqueda inmobiliaria en Venezuela.",
   "Convierte la solicitud de la agente en un único objeto JSON con estos campos opcionales (usa null si no se mencionan):",
   `- tipo: uno de ${TIPOS_INMUEBLE.join(", ")} o null`,
-  `- operacion: uno de ${OPERACIONES_INMUEBLE.join(", ")} o null`,
+  "- operacion: venta, alquiler o null (si la consulta no dice si es compra o alquiler, pon null)",
   "- zona: zonas o ciudades donde se busca, separadas por comas, o null",
   "- metrajeM2: metraje aproximado en m² o null",
   "- metrajeMinimo: metraje mínimo en m² cuando se diga 'mínimo', 'desde' o 'a partir de', o null",
   "- precioMaximo: número positivo o null",
+  "- esBusqueda: false si el mensaje trata de cualquier tema que no sea buscar o hablar de un inmueble (chistes, tareas, preguntas generales, conversación); true en caso contrario",
   `- cantidad: entero positivo de resultados pedidos (por defecto ${RESULTADOS_POR_DEFECTO}, máximo ${MAX_RESULTADOS}) o null`,
   'Ten en cuenta que "mts", "m2" y "metros" equivalen a m² y que en "2.000" el punto separa miles.',
   'La consulta puede ser una solicitud completa copiada de un grupo de colegas. "Para compra" o "solicito para comprar" significa operacion "venta".',
@@ -38,6 +85,7 @@ export const INSTRUCCION_SISTEMA_INTERPRETE = [
 const esquemaCrudoFiltros = z.object({
   tipo: z.enum(TIPOS_INMUEBLE).nullable().optional(),
   operacion: z.enum(OPERACIONES_INMUEBLE).nullable().optional(),
+  esBusqueda: z.boolean().nullable().optional(),
   zona: z.string().trim().nullable().optional(),
   metrajeM2: z.number().finite().positive().nullable().optional(),
   metrajeMinimo: z.number().finite().positive().nullable().optional(),
@@ -63,7 +111,7 @@ function limpiarCamposNulos(
   if (crudo.tipo !== undefined && crudo.tipo !== null) {
     limpio["tipo"] = crudo.tipo;
   }
-  if (crudo.operacion !== undefined && crudo.operacion !== null) {
+  if (crudo.operacion !== undefined && crudo.operacion !== null && crudo.operacion !== "desconocida") {
     limpio["operacion"] = crudo.operacion;
   }
   if (crudo.zona !== undefined && crudo.zona !== null && crudo.zona.length > 0) {
@@ -117,6 +165,20 @@ export async function interpretarConsulta(
     return { tipo: "mas" };
   }
 
+  const sinNombre = quitarNombreDelBot(comandoNormalizado);
+  if (FRASES_REPETIR.has(sinNombre)) {
+    loggerInstancia.info({ resultado: "repetir" }, "consulta interpretada");
+    return { tipo: "repetir" };
+  }
+  if (FRASES_SOLO_SALUDO.has(sinNombre)) {
+    loggerInstancia.info({ resultado: "saludo" }, "consulta interpretada");
+    return { tipo: "saludo" };
+  }
+  if (FRASES_GRACIAS.has(sinNombre)) {
+    loggerInstancia.info({ resultado: "gracias" }, "consulta interpretada");
+    return { tipo: "gracias" };
+  }
+
   try {
     const respuestaCruda = await clienteIa.completar(
       INSTRUCCION_SISTEMA_INTERPRETE,
@@ -130,6 +192,14 @@ export async function interpretarConsulta(
         .map((incidencia) => `${incidencia.path.join(".") || "filtros"}: ${incidencia.message}`)
         .join("; ");
       throw new Error(`Respuesta de filtros inválida: ${detalles}`);
+    }
+
+    if (validadoCrudo.data.esBusqueda === false) {
+      loggerInstancia.info(
+        { ...describirTexto(textoLimpio), resultado: "otro" },
+        "consulta interpretada",
+      );
+      return { tipo: "otro" };
     }
 
     const filtros = crearFiltrosBusqueda(limpiarCamposNulos(validadoCrudo.data));

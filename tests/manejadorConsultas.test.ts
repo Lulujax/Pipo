@@ -11,6 +11,11 @@ import { crearLogger } from "../src/logs/logger.js";
 import {
   formatearAclaracion,
   formatearError,
+  formatearFueraDeTema,
+  formatearGracias,
+  formatearSaludo,
+  formatearSaludoBreve,
+  formatearSinBusquedaPrevia,
   formatearSinMas,
   formatearSinResultados,
 } from "../src/respuestas/formateador.js";
@@ -107,6 +112,9 @@ describe("crearManejadorConsultas", () => {
       encolar: vi.fn(async (envio: EnvioMensaje) => {
         enviados.push(envio);
       }),
+      encolarGrupo: vi.fn(async (grupo: readonly EnvioMensaje[]) => {
+        enviados.push(...grupo);
+      }),
       pendientes: () => 0,
     };
     sesiones = crearSesionesPaginas();
@@ -158,6 +166,29 @@ describe("crearManejadorConsultas", () => {
     expect(enviados[2]?.rutaImagen).toBeUndefined();
 
     expect(enviados[5]?.texto).toContain("🏢 5. Galpón");
+  });
+
+  it("con 'busca de nuevo' repite la última búsqueda y sin búsqueda previa pide que diga qué necesita", async () => {
+    const lista = [crearInmuebleGuardado(1)];
+    const filtros = crearFiltrosBusqueda({ tipo: "galpon", cantidad: 1 });
+    interpretar
+      .mockResolvedValueOnce({ tipo: "repetir" })
+      .mockResolvedValueOnce({ tipo: "busqueda", filtros })
+      .mockResolvedValueOnce({ tipo: "repetir" });
+    buscar.mockReturnValue({ total: 1, resultadosOrdenados: lista });
+
+    const manejador = crearManejador();
+    await manejador(crearMensaje({ message: { conversation: "busca de nuevo" } }));
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: formatearSinBusquedaPrevia() }]);
+    expect(buscar).not.toHaveBeenCalled();
+
+    await manejador(crearMensaje({ message: { conversation: "galpón" } }));
+    enviados = [];
+    await manejador(crearMensaje({ message: { conversation: "busca de nuevo" } }));
+
+    expect(buscar).toHaveBeenCalledTimes(2);
+    expect(buscar).toHaveBeenLastCalledWith(filtros);
+    expect(enviados[0]?.texto).toContain("He encontrado 1 resultado");
   });
 
   it("con 'más' envía el siguiente bloque con su resumen y luego informa cuando no hay más", async () => {
@@ -214,6 +245,49 @@ describe("crearManejadorConsultas", () => {
 
     expect(buscar).not.toHaveBeenCalled();
     expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: formatearAclaracion() }]);
+  });
+
+  it("saludo, gracias y tema ajeno reciben respuesta cordial sin buscar", async () => {
+    const casos = [
+      { tipo: "saludo", esperado: formatearSaludo() },
+      { tipo: "gracias", esperado: formatearGracias() },
+      { tipo: "otro", esperado: formatearFueraDeTema() },
+    ] as const;
+
+    for (const caso of casos) {
+      enviados.length = 0;
+      interpretar.mockResolvedValue({ tipo: caso.tipo });
+
+      await crearManejador()(crearMensaje({ message: { conversation: "cualquier texto" } }));
+
+      expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: caso.esperado }]);
+    }
+    expect(buscar).not.toHaveBeenCalled();
+  });
+
+  it("si la búsqueda trae saludo, saluda primero", async () => {
+    interpretar.mockResolvedValue({ tipo: "busqueda", filtros: crearFiltrosBusqueda({ tipo: "galpon", cantidad: 3 }) });
+    buscar.mockReturnValue({ total: 0, resultadosOrdenados: [] });
+
+    await crearManejador()(crearMensaje({ message: { conversation: "Hola pipo buscame 2 galpones" } }));
+
+    expect(enviados[0]).toEqual({ chat: CHAT_AGENTE, texto: formatearSaludoBreve() });
+  });
+
+  it("ignora lo que Pipo mismo escribió aunque WhatsApp se lo entregue de nuevo", async () => {
+    const propios = [
+      { conversation: "🤖 ¡Hola! Soy Pipo" },
+      { conversation: "----------" },
+      { conversation: "*Contacto del asesor encargado*\nWhatsApp: +58" },
+      { extendedTextMessage: { text: "Vendo galpón", contextInfo: { isForwarded: true } } },
+    ];
+
+    for (const [indice, message] of propios.entries()) {
+      await crearManejador()(crearMensaje({ key: { id: `PROPIO-${indice}`, remoteJid: CHAT_AGENTE, fromMe: false }, message }));
+    }
+
+    expect(interpretar).not.toHaveBeenCalled();
+    expect(enviados).toEqual([]);
   });
 
   it("error de la IA envía formatearError", async () => {

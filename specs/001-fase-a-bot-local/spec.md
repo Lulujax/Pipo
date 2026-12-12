@@ -17,7 +17,7 @@ La Fase A es una prueba local: corre en la computadora de Luis, con un número d
 ### Lectura de grupos
 
 - **RF-3** EL SISTEMA leerá solo los grupos que la agente haya activado desde su chat. Al empezar no hay ninguno activado. Los activados se recuerdan al reiniciar. Los mensajes que la propia dueña del número publique en un grupo activado también cuentan.
-- **RF-25** CUANDO se vincule el teléfono, EL SISTEMA guardará en la computadora los mensajes antiguos que WhatsApp entregue, y también los que lleguen después, pero solo de los grupos que la agente haya activado; de los demás grupos y de los chats personales no guardará nada. La agente no tiene que reenviar nada.
+- **RF-25** CUANDO se vincule el teléfono, EL SISTEMA guardará en la computadora los mensajes antiguos que WhatsApp entregue, y también los que lleguen después, pero solo de los grupos que la agente haya activado; de los demás grupos y de los chats personales no guardará nada. La agente no tiene que reenviar nada. EL SISTEMA borrará lo ya guardado de grupos que no estén activados (al arrancar y cada vez que la agente cambie su selección) y las búsquedas solo mostrarán inmuebles de grupos activados.
 - **RF-26** EL SISTEMA no analizará mensajes por adelantado. CUANDO la agente pida algo, EL SISTEMA leerá en ese momento los mensajes aún sin leer de los grupos activados que hablen de lo pedido, empezando por los más nuevos. Los leerá todos (con un freno de 2.000 por consulta), avisará cuántos está revisando y después responderá.
 - **RF-29** SI la IA avisa que se llegó a su límite de consultas, ENTONCES EL SISTEMA dejará de leer, responderá con lo que ya tiene, dirá cuántas publicaciones quedaron sin revisar y las leerá en una próxima consulta.
 - **RF-4** CUANDO llegue un mensaje de texto o una foto con texto a un grupo permitido, EL SISTEMA usará IA para decidir si es la publicación de un inmueble y, si lo es, extraerá: tipo de inmueble, operación (venta o alquiler), zona/ciudad, metraje en m², precio y moneda, habitaciones y baños si aplica, teléfono de contacto y una descripción corta.
@@ -30,20 +30,23 @@ La Fase A es una prueba local: corre en la computadora de Luis, con un número d
 
 - **RF-9** EL SISTEMA responderá consultas escritas en el chat de la dueña del número conectado consigo misma y, si se configuró un número de agente, también las que lleguen en privado desde ese número. Cualquier otro chat se ignora, incluidos los mensajes que la dueña envíe a otras personas.
 - **RF-23** CUANDO la agente escriba "grupos", EL SISTEMA le enviará la lista numerada de sus grupos marcando los activados. CUANDO escriba "revisar 1, 3" o "revisar todos" los activará, y con "quitar 2" o "quitar todos" los desactivará. CUANDO escriba "ayuda" explicará estos comandos.
-- **RF-24** EL SISTEMA nunca tratará sus propias respuestas como consultas ni como publicaciones.
+- **RF-24** EL SISTEMA nunca tratará sus propias respuestas como consultas ni como publicaciones, tampoco cuando WhatsApp se las vuelva a entregar después de reiniciar (se reconocen por el 🤖, la línea separadora, el contacto del asesor y los mensajes reenviados).
 - **RF-10** CUANDO la agente escriba una consulta, EL SISTEMA usará IA para convertirla en filtros (tipo, operación, zona, metraje, precio máximo, cantidad pedida).
 - **RF-11** SI la consulta es tan vaga que no trae ni tipo de inmueble ni zona ni metraje, ENTONCES EL SISTEMA no buscará y le preguntará qué tipo de inmueble, en qué zona y de qué tamaño o precio.
 - **RF-12** EL SISTEMA ordenará los inmuebles encontrados por qué tan bien calzan con lo pedido y enviará por defecto los 5 mejores, o menos si no hay tantos. Si la agente pide otra cantidad, enviará esa cantidad con un máximo de 5, sin excepción.
 - **RF-13** CUANDO haya resultados, EL SISTEMA dirá primero "He encontrado N resultados"; si hay más de los que envía, pedirá escribir "más" para ver el siguiente bloque, con el mismo límite.
-- **RF-14** Por cada resultado EL SISTEMA reenviará, en este orden: la publicación original tal cual, sus fotos o videos (máximo 30) y el contacto del asesor que la publicó (nombre, teléfono, grupo y fecha). Entre un resultado y otro enviará una línea separadora.
+- **RF-14** Por cada resultado EL SISTEMA reenviará, en este orden: la publicación original tal cual, sus fotos o videos (máximo 30) y el contacto del asesor que la publicó (nombre, teléfono, grupo y fecha). Cada resultado saldrá de una sola vez, como un reenvío humano de varios mensajes seleccionados; entre un resultado y otro enviará una línea separadora y esperará al menos 3 segundos.
 - **RF-27** CUANDO la agente pegue una solicitud completa (como las que se envían entre colegas), EL SISTEMA tomará de ella el tipo, la operación, las zonas (pueden ser varias) y el metraje mínimo o aproximado, e ignorará la fecha, la firma, los teléfonos, la empresa y la dirección de oficina de quien la escribe.
 - **RF-15** CUANDO no haya resultados, EL SISTEMA lo dirá en un solo mensaje.
 - **RF-30** EL SISTEMA pondrá 🤖 al inicio de cada mensaje de texto que escriba, para distinguirlo de lo que escribe la agente. No lo pondrá en la línea separadora ni en las publicaciones y fotos reenviadas.
+- **RF-31** CUANDO la agente solo salude o dé las gracias, EL SISTEMA responderá de forma cordial y breve, sin usar la IA, explicando cómo pedir un inmueble. CUANDO la búsqueda venga acompañada de un saludo, EL SISTEMA saludará primero y luego buscará.
+- **RF-33** CUANDO la agente pida repetir su búsqueda (por ejemplo «busca de nuevo»), EL SISTEMA repetirá la última búsqueda que hizo en ese chat. SI todavía no ha hecho ninguna, ENTONCES EL SISTEMA le pedirá que diga qué inmueble necesita.
+- **RF-32** SI la agente escribe sobre un tema que no es buscar inmuebles, ENTONCES EL SISTEMA no lo atenderá y le pedirá, con amabilidad pero con seriedad, que no malgaste el uso de la IA porque está para trabajar.
 - **RF-22** EL SISTEMA se presentará como "Pipo" en sus respuestas (por ejemplo, el saludo y la pregunta de aclaración), con tono cordial y breve.
 
 ### Protección contra bloqueos
 
-- **RF-16** EL SISTEMA pondrá todos los mensajes de salida en una cola con límite de velocidad configurable (por defecto: máximo 1 mensaje cada 3 segundos y máximo 20 por minuto). Ningún módulo puede enviar mensajes saltándose esa cola.
+- **RF-16** EL SISTEMA pondrá todos los mensajes de salida en una cola con límite de velocidad configurable (por defecto: máximo 1 envío cada 3 segundos y máximo 20 por minuto). Un envío puede llevar varios mensajes seguidos, como cuando una persona selecciona varios y los reenvía de una vez; así sale cada inmueble (publicación, fotos y contacto). Ningún módulo puede enviar mensajes saltándose esa cola.
 - **RF-17** EL SISTEMA nunca escribirá en los grupos; solo lee de ellos.
 - **RF-18** SI una búsqueda encuentra más de 50 coincidencias, ENTONCES EL SISTEMA lo registrará como advertencia en consola (sin enviarlo a la agente).
 

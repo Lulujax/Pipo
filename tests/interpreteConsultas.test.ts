@@ -2,7 +2,7 @@ import { Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_RESULTADOS, RESULTADOS_POR_DEFECTO } from "../src/dominio/filtros.js";
 import type { ClienteIa } from "../src/ia/clienteIa.js";
-import { interpretarConsulta } from "../src/ia/interpreteConsultas.js";
+import { empiezaConSaludo, interpretarConsulta } from "../src/ia/interpreteConsultas.js";
 import { crearLogger } from "../src/logs/logger.js";
 
 function crearLoggerConCaptura() {
@@ -33,6 +33,61 @@ describe("interpreteConsultas", () => {
       tipo: "mas",
     });
     expect(completar).not.toHaveBeenCalled();
+  });
+
+  it("reconoce pedir la búsqueda de nuevo, con o sin cortesía, sin llamar a la IA", async () => {
+    const { logger } = crearLoggerConCaptura();
+    const completar = vi.fn<ClienteIa["completar"]>();
+    const clienteFalso: ClienteIa = { completar };
+
+    for (const frase of ["busca de nuevo porfavor", "Pipo, busca de nuevo", "¡Otra vez!", "repite la búsqueda por favor"]) {
+      expect(await interpretarConsulta(frase, clienteFalso, logger)).toEqual({ tipo: "repetir" });
+    }
+    expect(completar).not.toHaveBeenCalled();
+  });
+
+  it("responde saludos y gracias sin llamar a la IA, aunque lleven el nombre del bot", async () => {
+    const { logger } = crearLoggerConCaptura();
+    const completar = vi.fn<ClienteIa["completar"]>();
+    const cliente: ClienteIa = { completar };
+
+    expect(await interpretarConsulta("Hola Pipo", cliente, logger)).toEqual({ tipo: "saludo" });
+    expect(await interpretarConsulta("¡Buenos días!", cliente, logger)).toEqual({ tipo: "saludo" });
+    expect(await interpretarConsulta("Muchas gracias Pipo", cliente, logger)).toEqual({ tipo: "gracias" });
+    expect(completar).not.toHaveBeenCalled();
+  });
+
+  it("detecta un tema que no es buscar inmuebles", async () => {
+    const { logger } = crearLoggerConCaptura();
+    const cliente: ClienteIa = {
+      completar: vi.fn<ClienteIa["completar"]>().mockResolvedValue(JSON.stringify({ esBusqueda: false })),
+    };
+
+    expect(await interpretarConsulta("cuéntame un chiste", cliente, logger)).toEqual({ tipo: "otro" });
+  });
+
+  it("si la IA responde operación desconocida, no filtra por operación", async () => {
+    const { logger } = crearLoggerConCaptura();
+    const cliente: ClienteIa = {
+      completar: vi.fn<ClienteIa["completar"]>().mockResolvedValue(
+        JSON.stringify({ esBusqueda: true, tipo: "galpon", operacion: "desconocida", cantidad: 2 }),
+      ),
+    };
+
+    const resultado = await interpretarConsulta("pipo buscame 2 galpones", cliente, logger);
+
+    expect(resultado.tipo).toBe("busqueda");
+    if (resultado.tipo === "busqueda") {
+      expect(resultado.filtros.operacion).toBeUndefined();
+      expect(resultado.filtros.tipo).toBe("galpon");
+    }
+  });
+
+  it("reconoce cuando una solicitud empieza con saludo", () => {
+    expect(empiezaConSaludo("Hola pipo buscame 2 galpones")).toBe(true);
+    expect(empiezaConSaludo("buscame 2 galpones")).toBe(false);
+    expect(empiezaConSaludo("holanda en venta")).toBe(false);
+    expect(() => empiezaConSaludo(null as never)).toThrow("cadena");
   });
 
   it("interpreta una consulta válida y recorta cantidad al máximo permitido", async () => {
