@@ -7,15 +7,17 @@ import type { SesionesPaginas } from "../busqueda/sesionesPaginas.js";
 import type { InmuebleGuardado } from "../datos/repositorioInmuebles.js";
 import { MAX_RESULTADOS, type FiltrosBusqueda } from "../dominio/filtros.js";
 import type { ColaEnvio, EnvioMensaje } from "../envio/colaEnvio.js";
-import type { ConsultaInterpretada } from "../ia/interpreteConsultas.js";
+import type { ConsultaInterpretada, ContextoBusqueda } from "../ia/interpreteConsultas.js";
 import { describirTexto, enmascararJid } from "../logs/enmascarar.js";
-import { empiezaConSaludo } from "../ia/interpreteConsultas.js";
+import { describirFiltros, empiezaConSaludo } from "../ia/interpreteConsultas.js";
+import type { HistorialChat } from "../datos/historialChat.js";
 import { logger as loggerPorDefecto } from "../logs/logger.js";
 import {
   formatearAclaracion,
   formatearError,
   formatearInmueble,
   formatearResumen,
+  formatearAvanceBusqueda,
   formatearCierre,
   formatearSinBusquedaPrevia,
   formatearSinMas,
@@ -38,9 +40,10 @@ export interface DependenciasManejadorConsultas {
   obtenerIdentidad: () => IdentidadPropia;
   fueEnviadoPorPipo: (idMensaje: string) => boolean;
   procesarComando: (texto: string) => Promise<string | null>;
-  interpretar: (texto: string) => Promise<ConsultaInterpretada>;
+  interpretar: (texto: string, contexto?: ContextoBusqueda) => Promise<ConsultaInterpretada>;
   buscar: (filtros: FiltrosBusqueda) => ResultadoBusqueda;
   sesiones: SesionesPaginas;
+  historial?: HistorialChat;
   cola: ColaEnvio;
   ponerAlDia?: (
     filtros: FiltrosBusqueda,
@@ -175,8 +178,9 @@ async function encolarPaginaResultados(
       grupos.push([construirEnvioInmueble(chat, inmueble, posicion, existeArchivo)]);
       continue;
     }
-    const separador: EnvioMensaje[] = indice > 0 ? [{ chat, texto: SEPARADOR_RESULTADOS }] : [];
-    grupos.push([...separador, ...(await armarEnvios(chat, inmueble, posicion))]);
+    const esUltimo = indice === resultados.length - 1;
+    const separador: EnvioMensaje[] = esUltimo ? [] : [{ chat, texto: SEPARADOR_RESULTADOS }];
+    grupos.push([...(await armarEnvios(chat, inmueble, posicion)), ...separador]);
   }
   grupos.push([{ chat, texto: formatearCierre(total, desde + resultados.length) }]);
   const envios = grupos.map((grupo) => cola.encolarGrupo(grupo));
@@ -195,6 +199,7 @@ export function crearManejadorConsultas(
     interpretar,
     buscar,
     sesiones,
+    historial,
     cola,
     existeArchivo = existsSync,
     armarEnvios,
@@ -202,10 +207,16 @@ export function crearManejadorConsultas(
     logger: registro = loggerPorDefecto,
   } = dependencias;
 
-  const ultimasBusquedas = new Map<string, FiltrosBusqueda>();
+  const anotar = (chat: string, rol: "agente" | "pipo", texto: string): void => {
+    try {
+      historial?.agregar(chat, rol, texto);
+    } catch (error) {
+      registro.warn({ error: String(error) }, "no se pudo guardar en el historial del chat");
+    }
+  };
 
-  const responderMas = async (chat: string): Promise<void> => {
-    const pagina = sesiones.siguientePagina(chat);
+  const responderMas = async (chat: string, cantidad?: number): Promise<void> => {
+    const pagina = sesiones.siguientePagina(chat, cantidad);
     if (pagina === null) {
       registro.info({ chat: enmascararChatSeguro(chat) }, "sin más resultados para mostrar");
       await Promise.allSettled([
@@ -214,6 +225,7 @@ export function crearManejadorConsultas(
       return;
     }
 
+    anotar(chat, "pipo", `Envié los resultados del ${pagina.desde + 1} al ${pagina.desde + pagina.resultados.length} de ${pagina.total}.`);
     registro.info(
       {
         chat: enmascararChatSeguro(chat),
@@ -238,7 +250,6 @@ export function crearManejadorConsultas(
     chat: string,
     filtros: FiltrosBusqueda,
   ): Promise<void> => {
-    ultimasBusquedas.set(chat, filtros);
     const { sinLeer } = await ponerAlDia(filtros, (porLeer) => {
       void cola.encolar({ chat, texto: formatearRevisando(porLeer) }).catch(() => {});
     });
@@ -252,9 +263,11 @@ export function crearManejadorConsultas(
       resultado.resultadosOrdenados,
       pagina.length,
       filtros.cantidad,
+      filtros,
     );
 
     if (resultado.total === 0 || pagina.length === 0) {
+      anotar(chat, "pipo", `Busqué (${describirFiltros(filtros)}) y no encontré resultados.`);
       registro.info({ chat: enmascararChatSeguro(chat) }, "búsqueda sin resultados");
       await Promise.allSettled([
         cola.encolar({ chat, texto: formatearSinResultados() }),
@@ -262,6 +275,11 @@ export function crearManejadorConsultas(
       return;
     }
 
+    anotar(
+      chat,
+      "pipo",
+      `Busqué (${describirFiltros(filtros)}), encontré ${resultado.total} y envié los primeros ${pagina.length}.`,
+    );
     registro.info(
       {
         chat: enmascararChatSeguro(chat),
@@ -334,16 +352,43 @@ export function crearManejadorConsultas(
         return;
       }
 
-      const interpretacion = await interpretar(texto);
+      const sesion = sesiones.obtenerContexto(chat);
+      const historialPrevio = historial?.ultimos(chat) ?? [];
+      const contexto: ContextoBusqueda | undefined =
+        sesion?.filtros || historialPrevio.length > 0
+          ? {
+              ...(sesion?.filtros
+                ? { descripcion: describirFiltros(sesion.filtros), mostrados: sesion.mostrados, total: sesion.total }
+                : {}),
+              historial: historialPrevio,
+            }
+          : undefined;
+      anotar(chat, "agente", texto);
+      const interpretacion = await interpretar(texto, contexto);
 
       if (interpretacion.tipo === "mas") {
-        await responderMas(chat);
+        await responderMas(chat, interpretacion.cantidad);
+        return;
+      }
+
+      if (interpretacion.tipo === "responder") {
+        registro.info({ chat: enmascararChatSeguro(chat) }, "respuesta de la IA sobre el trabajo de Pipo");
+        anotar(chat, "pipo", interpretacion.texto);
+        await Promise.allSettled([cola.encolar({ chat, texto: interpretacion.texto })]);
+        return;
+      }
+
+      if (interpretacion.tipo === "comentario") {
+        registro.info({ chat: enmascararChatSeguro(chat) }, "comentario sobre la búsqueda: respondo con el avance");
+        await Promise.allSettled([
+          cola.encolar({ chat, texto: formatearAvanceBusqueda(sesion?.mostrados ?? 0, sesion?.total ?? 0) }),
+        ]);
         return;
       }
 
       if (interpretacion.tipo === "repetir") {
-        const anterior = ultimasBusquedas.get(chat);
-        if (anterior === undefined) {
+        const anterior = sesiones.obtenerFiltros(chat);
+        if (anterior === null) {
           await Promise.allSettled([cola.encolar({ chat, texto: formatearSinBusquedaPrevia() })]);
           return;
         }

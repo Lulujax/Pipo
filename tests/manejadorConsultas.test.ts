@@ -2,11 +2,13 @@ import { Writable } from "node:stream";
 import type { WAMessage } from "baileys";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultadoBusqueda } from "../src/busqueda/buscador.js";
+import { abrirBaseDatos } from "../src/datos/baseDatos.js";
+import { crearHistorialChat } from "../src/datos/historialChat.js";
 import { crearSesionesPaginas, type SesionesPaginas } from "../src/busqueda/sesionesPaginas.js";
 import type { InmuebleGuardado } from "../src/datos/repositorioInmuebles.js";
 import { crearFiltrosBusqueda, type FiltrosBusqueda } from "../src/dominio/filtros.js";
 import type { ColaEnvio, EnvioMensaje } from "../src/envio/colaEnvio.js";
-import type { ConsultaInterpretada } from "../src/ia/interpreteConsultas.js";
+import type { ConsultaInterpretada, ContextoBusqueda } from "../src/ia/interpreteConsultas.js";
 import { crearLogger } from "../src/logs/logger.js";
 import {
   formatearAclaracion,
@@ -15,6 +17,7 @@ import {
   formatearGracias,
   formatearSaludo,
   formatearSaludoBreve,
+  formatearAvanceBusqueda,
   formatearSinBusquedaPrevia,
   formatearSinMas,
   formatearSinResultados,
@@ -90,7 +93,7 @@ describe("crearManejadorConsultas", () => {
   let enviados: EnvioMensaje[];
   let cola: ColaEnvio;
   let sesiones: SesionesPaginas;
-  let interpretar: ReturnType<typeof vi.fn<(texto: string) => Promise<ConsultaInterpretada>>>;
+  let interpretar: ReturnType<typeof vi.fn<(texto: string, contexto?: ContextoBusqueda) => Promise<ConsultaInterpretada>>>;
   let buscar: ReturnType<typeof vi.fn<(filtros: FiltrosBusqueda) => ResultadoBusqueda>>;
   let existeArchivo: ReturnType<typeof vi.fn<(ruta: string) => boolean>>;
 
@@ -167,6 +170,85 @@ describe("crearManejadorConsultas", () => {
 
     expect(enviados[5]?.texto).toContain("🏢 5. Galpón");
     expect(enviados[6]?.texto).toBe("Te envié 5 de 8. Escribe *más* para ver los siguientes.");
+  });
+
+  it("después de reiniciar, 'más' y 'busca de nuevo' siguen funcionando porque la sesión está en la base de datos", async () => {
+    const baseDatos = abrirBaseDatos(":memory:");
+    const lista = Array.from({ length: 5 }, (_, indice) => crearInmuebleGuardado(indice + 1));
+    const filtros = crearFiltrosBusqueda({ tipo: "galpon", cantidad: 3 });
+    interpretar
+      .mockResolvedValueOnce({ tipo: "busqueda", filtros })
+      .mockResolvedValueOnce({ tipo: "mas" })
+      .mockResolvedValueOnce({ tipo: "repetir" });
+    buscar.mockReturnValue({ total: lista.length, resultadosOrdenados: lista });
+
+    sesiones = crearSesionesPaginas(baseDatos);
+    await crearManejador()(crearMensaje({ message: { conversation: "galpón" } }));
+
+    sesiones = crearSesionesPaginas(baseDatos);
+    enviados = [];
+    await crearManejador()(crearMensaje({ message: { conversation: "más" } }));
+    expect(enviados[0]?.texto).toContain("Te envío del 4 al 5");
+
+    enviados = [];
+    await crearManejador()(crearMensaje({ message: { conversation: "busca de nuevo" } }));
+    expect(buscar).toHaveBeenLastCalledWith(filtros);
+    expect(enviados[0]?.texto).toContain("del 1 al 3");
+  });
+
+  it("cada inmueble sale completo y termina con el separador, menos el último", async () => {
+    const lista = Array.from({ length: 3 }, (_, indice) => crearInmuebleGuardado(indice + 1));
+    interpretar.mockResolvedValue({ tipo: "busqueda", filtros: crearFiltrosBusqueda({ tipo: "galpon", cantidad: 3 }) });
+    buscar.mockReturnValue({ total: 3, resultadosOrdenados: lista });
+    const grupos: string[][] = [];
+    cola.encolarGrupo = vi.fn(async (grupo: readonly EnvioMensaje[]) => {
+      grupos.push(grupo.map((envio: EnvioMensaje) => envio.texto));
+    });
+
+    await crearManejadorConsultas({
+      numeroAgente: NUMERO_AGENTE,
+      ...propias,
+      interpretar,
+      buscar,
+      sesiones,
+      cola,
+      existeArchivo,
+      armarEnvios: async (_chat, inmueble) => [
+        { chat: CHAT_AGENTE, texto: `publicación ${inmueble.id}` },
+        { chat: CHAT_AGENTE, texto: `contacto ${inmueble.id}` },
+      ],
+      logger: crearLoggerConCaptura().logger,
+    })(crearMensaje({ message: { conversation: "galpón" } }));
+
+    expect(grupos.slice(1, 4)).toEqual([
+      ["publicación 1", "contacto 1", "----------"],
+      ["publicación 2", "contacto 2", "----------"],
+      ["publicación 3", "contacto 3"],
+    ]);
+    expect(grupos[4]?.[0]).toBe("Listo, te envié todos los resultados.");
+  });
+
+  it("manda el resumen de la búsqueda a la IA, pide 'solo 1 más' y responde un comentario con el avance", async () => {
+    const lista = Array.from({ length: 7 }, (_, indice) => crearInmuebleGuardado(indice + 1));
+    const filtros = crearFiltrosBusqueda({ tipo: "galpon", cantidad: 3 });
+    interpretar
+      .mockResolvedValueOnce({ tipo: "busqueda", filtros })
+      .mockResolvedValueOnce({ tipo: "mas", cantidad: 1 })
+      .mockResolvedValueOnce({ tipo: "comentario" });
+    buscar.mockReturnValue({ total: lista.length, resultadosOrdenados: lista });
+
+    const manejador = crearManejador();
+    await manejador(crearMensaje({ message: { conversation: "galpón" } }));
+    expect(interpretar.mock.calls[0]?.[1]).toBeUndefined();
+
+    enviados = [];
+    await manejador(crearMensaje({ message: { conversation: "enviame solo 1 mas" } }));
+    expect(interpretar.mock.calls[1]?.[1]).toEqual({ descripcion: "galpon", mostrados: 3, total: 7, historial: [] });
+    expect(enviados[0]?.texto).toContain("Te envío del 4 al 4");
+
+    enviados = [];
+    await manejador(crearMensaje({ message: { conversation: "me dijiste 3 y enviaste 2" } }));
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: formatearAvanceBusqueda(4, 7) }]);
   });
 
   it("con 'busca de nuevo' repite la última búsqueda y sin búsqueda previa pide que diga qué necesita", async () => {
@@ -454,5 +536,36 @@ describe("crearManejadorConsultas", () => {
         existeArchivo: "no" as unknown as (ruta: string) => boolean,
       }),
     ).toThrow("existeArchivo");
+  });
+
+  it("guarda en el historial lo que escribe la agente y lo que hace Pipo, y se lo pasa a la IA", async () => {
+    const historial = crearHistorialChat(abrirBaseDatos(":memory:"));
+    const filtros = crearFiltrosBusqueda({ tipo: "galpon", cantidad: 3 });
+    interpretar
+      .mockResolvedValueOnce({ tipo: "busqueda", filtros })
+      .mockResolvedValueOnce({ tipo: "responder", texto: "Te mostré 3 de 7." });
+    buscar.mockReturnValue({ total: 7, resultadosOrdenados: Array.from({ length: 7 }, (_, i) => crearInmuebleGuardado(i + 1)) });
+    const manejador = crearManejadorConsultas({
+      numeroAgente: NUMERO_AGENTE,
+      ...propias,
+      interpretar,
+      buscar,
+      sesiones,
+      historial,
+      cola,
+      existeArchivo,
+      logger: crearLoggerConCaptura().logger,
+    });
+
+    await manejador(crearMensaje({ message: { conversation: "busca 3 galpones" } }));
+    enviados = [];
+    await manejador(crearMensaje({ message: { conversation: "me dijiste 3 y enviaste 2" } }));
+
+    expect(interpretar.mock.calls[1]?.[1]?.historial).toEqual([
+      { rol: "agente", texto: "busca 3 galpones" },
+      { rol: "pipo", texto: "Busqué (galpon), encontré 7 y envié los primeros 3." },
+    ]);
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: "Te mostré 3 de 7." }]);
+    expect(historial.ultimos(CHAT_AGENTE).at(-1)).toEqual({ rol: "pipo", texto: "Te mostré 3 de 7." });
   });
 });

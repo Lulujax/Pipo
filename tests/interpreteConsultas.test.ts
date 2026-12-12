@@ -1,8 +1,8 @@
 import { Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { MAX_RESULTADOS, RESULTADOS_POR_DEFECTO } from "../src/dominio/filtros.js";
+import { crearFiltrosBusqueda, MAX_RESULTADOS, RESULTADOS_POR_DEFECTO } from "../src/dominio/filtros.js";
 import type { ClienteIa } from "../src/ia/clienteIa.js";
-import { empiezaConSaludo, interpretarConsulta } from "../src/ia/interpreteConsultas.js";
+import { describirFiltros, empiezaConSaludo, interpretarConsulta } from "../src/ia/interpreteConsultas.js";
 import { crearLogger } from "../src/logs/logger.js";
 
 function crearLoggerConCaptura() {
@@ -217,5 +217,83 @@ describe("interpreteConsultas", () => {
     await expect(
       interpretarConsulta("Busco casa", undefined as unknown as ClienteIa, logger),
     ).rejects.toThrowError(/cliente/i);
+  });
+
+  it("con contexto de búsqueda entiende 'envíame solo 1 más' y le manda el resumen a la IA", async () => {
+    const { logger } = crearLoggerConCaptura();
+    const completar = vi.fn<ClienteIa["completar"]>().mockResolvedValue(
+      JSON.stringify({ continuar: true, cantidad: 1, esBusqueda: true }),
+    );
+    const contexto = { descripcion: "galpon, en venta", mostrados: 3, total: 7 };
+
+    const resultado = await interpretarConsulta("enviame solo 1 mas porfavor", { completar }, logger, contexto);
+
+    expect(resultado).toEqual({ tipo: "mas", cantidad: 1 });
+    expect(completar.mock.calls[0]?.[0]).toContain("ya se le mostraron 3 de 7 resultados");
+    expect(completar.mock.calls[0]?.[0]).toContain("galpon, en venta");
+  });
+
+  it("sin contexto ignora continuar y con contexto detecta comentarios sobre la búsqueda", async () => {
+    const { logger } = crearLoggerConCaptura();
+    const sinContexto: ClienteIa = {
+      completar: vi.fn<ClienteIa["completar"]>().mockResolvedValue(JSON.stringify({ continuar: true, esBusqueda: true })),
+    };
+    expect(await interpretarConsulta("más por favor", sinContexto, logger)).toEqual({ tipo: "vaga" });
+
+    const comentario: ClienteIa = {
+      completar: vi.fn<ClienteIa["completar"]>().mockResolvedValue(JSON.stringify({ comentario: true, esBusqueda: true })),
+    };
+    const contexto = { descripcion: "casa", mostrados: 2, total: 5 };
+    expect(await interpretarConsulta("me dijiste 3 y enviaste 2", comentario, logger, contexto)).toEqual({ tipo: "comentario" });
+  });
+
+  it("describe los filtros de la búsqueda en una frase corta", () => {
+    expect(describirFiltros(crearFiltrosBusqueda({ tipo: "galpon", operacion: "venta", zona: "Valencia", metrajeMinimo: 300 }))).toBe(
+      "galpon, en venta, zona Valencia, mínimo 300 m²",
+    );
+    expect(describirFiltros(crearFiltrosBusqueda({ zona: "Naguanagua" }))).toBe("inmueble, zona Naguanagua");
+  });
+
+  it("manda las reglas del negocio y el historial a la IA y devuelve su respuesta a un reclamo", async () => {
+    const { logger } = crearLoggerConCaptura();
+    const completar = vi.fn<ClienteIa["completar"]>().mockResolvedValue(
+      JSON.stringify({ esBusqueda: true, respuesta: "Te mostré 3 de los 7 que encontré. Escribe más para ver los siguientes." }),
+    );
+    const contexto = {
+      descripcion: "galpon",
+      mostrados: 3,
+      total: 7,
+      historial: [
+        { rol: "agente" as const, texto: "busca 3 galpones" },
+        { rol: "pipo" as const, texto: "Busqué (galpon), encontré 7 y envié los primeros 3." },
+      ],
+    };
+
+    const resultado = await interpretarConsulta("pero me dijiste 3 y me enviaste 2", { completar }, logger, contexto);
+
+    expect(resultado).toEqual({
+      tipo: "responder",
+      texto: "Te mostré 3 de los 7 que encontré. Escribe más para ver los siguientes.",
+    });
+    const instruccion = completar.mock.calls[0]?.[0] ?? "";
+    expect(instruccion).toContain("Reglas del negocio");
+    expect(instruccion).toContain("Agente: busca 3 galpones");
+    expect(instruccion).toContain("Pipo: Busqué (galpon), encontré 7");
+  });
+
+  it("ignora la respuesta de la IA si no hay contexto o si en realidad pide más", async () => {
+    const { logger } = crearLoggerConCaptura();
+    const conRespuesta = (extra: object): ClienteIa => ({
+      completar: vi.fn<ClienteIa["completar"]>().mockResolvedValue(JSON.stringify({ esBusqueda: true, respuesta: "hola", ...extra })),
+    });
+
+    expect(await interpretarConsulta("algo", conRespuesta({}), logger)).toEqual({ tipo: "vaga" });
+    expect(
+      await interpretarConsulta("dame otros dos", conRespuesta({ continuar: true, cantidad: 2 }), logger, {
+        descripcion: "casa",
+        mostrados: 1,
+        total: 4,
+      }),
+    ).toEqual({ tipo: "mas", cantidad: 2 });
   });
 });

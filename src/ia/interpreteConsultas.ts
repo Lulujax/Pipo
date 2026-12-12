@@ -9,17 +9,68 @@ import {
 import { OPERACIONES_INMUEBLE, TIPOS_INMUEBLE } from "../dominio/inmueble.js";
 import { describirTexto } from "../logs/enmascarar.js";
 import { logger as loggerPorDefecto } from "../logs/logger.js";
+import type { MensajeHistorial } from "../datos/historialChat.js";
 import type { ClienteIa } from "./clienteIa.js";
 import { extraerJson } from "./extraerJson.js";
 
 export type ConsultaInterpretada =
-  | { tipo: "mas" }
+  | { tipo: "mas"; cantidad?: number }
+  | { tipo: "comentario" }
+  | { tipo: "responder"; texto: string }
   | { tipo: "repetir" }
   | { tipo: "vaga" }
   | { tipo: "saludo" }
   | { tipo: "gracias" }
   | { tipo: "otro" }
   | { tipo: "busqueda"; filtros: FiltrosBusqueda };
+
+export interface ContextoBusqueda {
+  descripcion?: string;
+  mostrados?: number;
+  total?: number;
+  historial?: readonly MensajeHistorial[];
+}
+
+export const MAX_CARACTERES_RESPUESTA_IA = 500;
+
+export function describirFiltros(filtros: FiltrosBusqueda): string {
+  const partes: string[] = [filtros.tipo ?? "inmueble"];
+  if (filtros.operacion !== undefined) {
+    partes.push(`en ${filtros.operacion}`);
+  }
+  if (filtros.zona !== undefined) {
+    partes.push(`zona ${filtros.zona}`);
+  }
+  if (filtros.metrajeMinimo !== undefined) {
+    partes.push(`mínimo ${filtros.metrajeMinimo} m²`);
+  } else if (filtros.metrajeM2 !== undefined) {
+    partes.push(`${filtros.metrajeM2} m²`);
+  }
+  if (filtros.precioMaximo !== undefined) {
+    partes.push(`precio máximo ${filtros.precioMaximo}`);
+  }
+  return partes.join(", ");
+}
+
+function construirInstruccion(contexto: ContextoBusqueda | undefined): string {
+  if (contexto === undefined) {
+    return INSTRUCCION_SISTEMA_INTERPRETE;
+  }
+  const lineas: string[] = [INSTRUCCION_SISTEMA_INTERPRETE];
+  if (contexto.descripcion !== undefined) {
+    lineas.push(
+      `Contexto: la agente acaba de buscar (${contexto.descripcion}) y ya se le mostraron ${contexto.mostrados ?? 0} de ${contexto.total ?? 0} resultados.`,
+      "Si el mensaje continúa esa búsqueda (pide ver más, otros, los siguientes, o 'solo N más'), pon continuar true y en cantidad cuántos pide. Si pide algo distinto, es una búsqueda nueva.",
+    );
+  }
+  if (contexto.historial !== undefined && contexto.historial.length > 0) {
+    lineas.push(
+      "Últimos mensajes de la conversación (del más antiguo al más reciente):",
+      ...contexto.historial.map((mensaje) => `${mensaje.rol === "agente" ? "Agente" : "Pipo"}: ${mensaje.texto}`),
+    );
+  }
+  return lineas.join("\n");
+}
 
 const COMANDOS_MAS = new Set(["mas", "ver mas", "siguientes"]);
 
@@ -74,11 +125,17 @@ export const INSTRUCCION_SISTEMA_INTERPRETE = [
   "- metrajeM2: metraje aproximado en m² o null",
   "- metrajeMinimo: metraje mínimo en m² cuando se diga 'mínimo', 'desde' o 'a partir de', o null",
   "- precioMaximo: número positivo o null",
+  "- comentario: true solo si hay contexto de búsqueda anterior y la agente hace un reclamo, pregunta o comentario sobre los resultados ya mostrados (por ejemplo: me dijiste 3 y enviaste 2), sin pedir más ni algo nuevo; null en los demás casos",
+  "- respuesta: texto corto para la agente solo en el caso descrito más abajo, o null",
+  "- continuar: true solo si hay un contexto de búsqueda anterior y la agente pide ver más resultados de ella; null en los demás casos",
   "- esBusqueda: false si el mensaje trata de cualquier tema que no sea buscar o hablar de un inmueble (chistes, tareas, preguntas generales, conversación); true en caso contrario",
   `- cantidad: entero positivo de resultados pedidos (por defecto ${RESULTADOS_POR_DEFECTO}, máximo ${MAX_RESULTADOS}) o null`,
   'Ten en cuenta que "mts", "m2" y "metros" equivalen a m² y que en "2.000" el punto separa miles.',
   'La consulta puede ser una solicitud completa copiada de un grupo de colegas. "Para compra" o "solicito para comprar" significa operacion "venta".',
   "Ignora la fecha, el nombre, la firma, los teléfonos, la empresa inmobiliaria, la dirección de su oficina y las referencias de quien escribe: no son zonas buscadas.",
+  "Reglas del negocio: Pipo es el asistente de una asesora inmobiliaria de Valencia, Venezuela. Solo busca inmuebles en los grupos de WhatsApp que ella activó, nunca publica ni escribe a otras personas, y reenvía la publicación original con sus fotos y el contacto del asesor que la publicó. Muestra 5 resultados por bloque y ella escribe 'más' para ver los siguientes. Comandos que entiende: ayuda, grupos, revisar N, quitar N, estado, más, busca de nuevo.",
+  "Usa los últimos mensajes de la conversación, si hay, para entender de qué se habla.",
+  "Si la agente hace un reclamo, pregunta o comentario sobre el trabajo de Pipo o sobre los resultados mostrados, y NO pide buscar ni ver más, escribe tú en respuesta una frase corta (máximo dos), cordial y formal en español, sin inventar datos que no estén en el contexto; en ese caso esBusqueda es true. En los demás casos respuesta es null.",
   "Responde SOLO el objeto JSON, sin explicaciones adicionales.",
 ].join("\n");
 
@@ -86,6 +143,9 @@ const esquemaCrudoFiltros = z.object({
   tipo: z.enum(TIPOS_INMUEBLE).nullable().optional(),
   operacion: z.enum(OPERACIONES_INMUEBLE).nullable().optional(),
   esBusqueda: z.boolean().nullable().optional(),
+  continuar: z.boolean().nullable().optional(),
+  comentario: z.boolean().nullable().optional(),
+  respuesta: z.string().trim().nullable().optional(),
   zona: z.string().trim().nullable().optional(),
   metrajeM2: z.number().finite().positive().nullable().optional(),
   metrajeMinimo: z.number().finite().positive().nullable().optional(),
@@ -146,6 +206,7 @@ export async function interpretarConsulta(
   texto: string,
   clienteIa: ClienteIa,
   loggerInstancia: Logger = loggerPorDefecto,
+  contexto?: ContextoBusqueda,
 ): Promise<ConsultaInterpretada> {
   if (typeof texto !== "string") {
     throw new Error("El texto de la consulta debe ser una cadena de texto");
@@ -181,7 +242,7 @@ export async function interpretarConsulta(
 
   try {
     const respuestaCruda = await clienteIa.completar(
-      INSTRUCCION_SISTEMA_INTERPRETE,
+      construirInstruccion(contexto),
       textoLimpio,
     );
     const objetoJson = extraerJson(respuestaCruda);
@@ -192,6 +253,23 @@ export async function interpretarConsulta(
         .map((incidencia) => `${incidencia.path.join(".") || "filtros"}: ${incidencia.message}`)
         .join("; ");
       throw new Error(`Respuesta de filtros inválida: ${detalles}`);
+    }
+
+    const textoRespuesta = validadoCrudo.data.respuesta ?? "";
+    if (contexto !== undefined && validadoCrudo.data.continuar !== true && textoRespuesta.length > 0) {
+      loggerInstancia.info({ resultado: "responder" }, "consulta interpretada: la IA responde sobre el trabajo");
+      return { tipo: "responder", texto: textoRespuesta.slice(0, MAX_CARACTERES_RESPUESTA_IA) };
+    }
+
+    if (contexto?.descripcion !== undefined && validadoCrudo.data.continuar === true) {
+      const cantidadPedida = validadoCrudo.data.cantidad ?? undefined;
+      loggerInstancia.info({ resultado: "mas", cantidad: cantidadPedida }, "consulta interpretada como continuación");
+      return cantidadPedida === undefined ? { tipo: "mas" } : { tipo: "mas", cantidad: cantidadPedida };
+    }
+
+    if (contexto?.descripcion !== undefined && validadoCrudo.data.comentario === true) {
+      loggerInstancia.info({ resultado: "comentario" }, "consulta interpretada como comentario sobre la búsqueda");
+      return { tipo: "comentario" };
     }
 
     if (validadoCrudo.data.esBusqueda === false) {

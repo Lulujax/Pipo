@@ -215,6 +215,52 @@ export function formatearCierre(total: number, enviadosHasta: number): string {
   return `Te envié ${enviadosHasta} de ${total}. Escribe *más* para ver los siguientes.`;
 }
 
+export interface DatosEstado {
+  conectado: boolean;
+  ultimoMensajeMs: number | null;
+  ahoraMs: number;
+  gruposActivos: number;
+  pendientes: number;
+  modeloIa: string;
+}
+
+function describirHace(ultimoMensajeMs: number | null, ahoraMs: number): string {
+  if (ultimoMensajeMs === null) {
+    return "todavía no he recibido mensajes desde que me conecté";
+  }
+  const minutos = Math.max(0, Math.floor((ahoraMs - ultimoMensajeMs) / 60_000));
+  if (minutos < 1) {
+    return "hace menos de un minuto";
+  }
+  if (minutos < 60) {
+    return `hace ${minutos} min`;
+  }
+  return `hace ${Math.floor(minutos / 60)} h ${minutos % 60} min`;
+}
+
+export function formatearEstado(datos: DatosEstado): string {
+  if (!datos || !Number.isFinite(datos.ahoraMs)) {
+    throw new Error("Los datos del estado son obligatorios");
+  }
+  return [
+    datos.conectado ? "Estado: conectado a WhatsApp." : "Estado: sin conexión con WhatsApp, intentando reconectar.",
+    `Último mensaje recibido: ${describirHace(datos.ultimoMensajeMs, datos.ahoraMs)}.`,
+    `Grupos que leo: ${datos.gruposActivos}.`,
+    `Publicaciones sin leer: ${datos.pendientes}.`,
+    `IA: ${datos.modeloIa}.`,
+  ].join("\n");
+}
+
+export function formatearAvanceBusqueda(mostrados: number, total: number): string {
+  if (!Number.isInteger(total) || total < 0 || !Number.isInteger(mostrados) || mostrados < 0 || mostrados > total) {
+    throw new Error("Los conteos de la búsqueda no son válidos");
+  }
+  if (mostrados === total) {
+    return `En tu última búsqueda encontré ${total} y ya te los envié todos. Pídeme otra búsqueda cuando quieras.`;
+  }
+  return `En tu última búsqueda encontré ${total} y te he enviado ${mostrados}. Escribe *más* para ver los siguientes o dime cuántos quieres, por ejemplo: _envíame 2 más_.`;
+}
+
 export function formatearSinMas(): string {
   return "No hay más resultados para mostrar de tu búsqueda anterior.";
 }

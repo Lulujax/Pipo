@@ -4,7 +4,8 @@ import { pathToFileURL } from "node:url";
 import { generateMessageIDV2, type WAMessage, type WASocket } from "baileys";
 import { buscarInmuebles } from "./busqueda/buscador.js";
 import { crearLector } from "./busqueda/lector.js";
-import { sesionesPaginas } from "./busqueda/sesionesPaginas.js";
+import { crearHistorialChat } from "./datos/historialChat.js";
+import { crearSesionesPaginas } from "./busqueda/sesionesPaginas.js";
 import { leerEntorno } from "./config/entorno.js";
 import { abrirBaseDatos } from "./datos/baseDatos.js";
 import { crearRepositorioGrupos } from "./datos/repositorioGrupos.js";
@@ -14,11 +15,11 @@ import { crearColaEnvio, type EnvioMensaje } from "./envio/colaEnvio.js";
 import { crearClienteIaOpenAi } from "./ia/clienteIa.js";
 import { extraerInmueble } from "./ia/extractorInmuebles.js";
 import { interpretarConsulta } from "./ia/interpreteConsultas.js";
-import { marcarComoPipo } from "./respuestas/formateador.js";
+import { formatearEstado, marcarComoPipo } from "./respuestas/formateador.js";
 import { crearArmadorResultados } from "./respuestas/armadorResultados.js";
 import { esErrorDeRed } from "./logs/erroresRed.js";
 import { configurarNivelLogger, logger as loggerPorDefecto } from "./logs/logger.js";
-import { iniciarConexion } from "./whatsapp/conexion.js";
+import { iniciarConexion, type ConexionWhatsApp } from "./whatsapp/conexion.js";
 import { crearProcesadorComandos } from "./whatsapp/comandosGrupos.js";
 import { SUFIJO_JID_GRUPO, extraerUsuarioDeJid } from "./whatsapp/contactos.js";
 import {
@@ -32,6 +33,8 @@ import {
 
 export const RUTA_ARCHIVO_ENTORNO = ".env";
 export const RUTA_BASE_DATOS = "data/pipo.db";
+export const CODIGO_SALIDA_ERROR_INESPERADO = 1;
+export const CODIGO_SALIDA_SESION_PERDIDA = 2;
 export const JID_ESTADOS = "status@broadcast";
 
 export interface SocketEnvio {
@@ -122,14 +125,19 @@ export async function iniciarPipo(): Promise<void> {
     "Pipo arrancando",
   );
 
-  process.on("uncaughtException", (error) => {
+  const manejarErrorInesperado = (error: unknown): void => {
     if (esErrorDeRed(error)) {
-      logger.warn({ error: error.message }, "se cortó la red, Pipo sigue encendido");
+      logger.warn({ error: error instanceof Error ? error.message : String(error) }, "se cortó la red, Pipo sigue encendido");
       return;
     }
-    logger.error({ error: error.stack ?? error.message }, "error inesperado, Pipo se apaga");
-    process.exit(1);
-  });
+    logger.error(
+      { error: error instanceof Error ? (error.stack ?? error.message) : String(error) },
+      "error inesperado, Pipo se apaga",
+    );
+    process.exit(CODIGO_SALIDA_ERROR_INESPERADO);
+  };
+  process.on("uncaughtException", manejarErrorInesperado);
+  process.on("unhandledRejection", manejarErrorInesperado);
 
   const baseDatos = abrirBaseDatos(RUTA_BASE_DATOS);
   const repositorio = crearRepositorioInmuebles(baseDatos, logger);
@@ -151,8 +159,20 @@ export async function iniciarPipo(): Promise<void> {
     () => socketActual,
     (idMensaje) => idsEnviados.add(idMensaje),
   );
+  let conexionActual: ConexionWhatsApp | null = null;
   const procesarComando = crearProcesadorComandos({
     repositorio: repositorioGrupos,
+    obtenerEstado: () => {
+      const actividad = conexionActual?.estado();
+      return formatearEstado({
+        conectado: actividad?.conectado ?? false,
+        ultimoMensajeMs: actividad?.ultimoMensajeMs ?? null,
+        ahoraMs: Date.now(),
+        gruposActivos: repositorioGrupos.listarActivos().length,
+        pendientes: repositorioMensajes.contarPendientes(),
+        modeloIa: entorno.IA_MODELO,
+      });
+    },
     obtenerGrupos: async () => {
       if (!socketActual) {
         throw new Error("No hay conexión activa con WhatsApp");
@@ -236,9 +256,10 @@ export async function iniciarPipo(): Promise<void> {
       return respuesta;
     },
     ponerAlDia: (filtros, alEmpezar) => lector(filtros.tipo, alEmpezar),
-    interpretar: (texto) => interpretarConsulta(texto, clienteIa, logger),
+    interpretar: (texto, contexto) => interpretarConsulta(texto, clienteIa, logger, contexto),
     buscar: (filtros) => buscarInmuebles(repositorio, filtros, logger),
-    sesiones: sesionesPaginas,
+    sesiones: crearSesionesPaginas(baseDatos),
+    historial: crearHistorialChat(baseDatos),
     cola,
     armarEnvios: crearArmadorResultados({
       repositorio: repositorioMensajes,
@@ -261,7 +282,13 @@ export async function iniciarPipo(): Promise<void> {
       },
       alMensaje,
       alHistorial: guardarMensajes,
+      alPerderSesion: (motivo) => {
+        logger.error({ motivo }, "Pipo se apaga porque ya no puede usar la sesión de WhatsApp");
+        baseDatos.close();
+        process.exit(CODIGO_SALIDA_SESION_PERDIDA);
+      },
     });
+    conexionActual = conexion;
 
     let apagando = false;
     const manejarSalida = (): void => {

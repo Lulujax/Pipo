@@ -129,3 +129,33 @@
 - Cubre: RF-16
 - Hecho cuando: hay 7 segundos entre un inmueble y el siguiente y 1 segundo entre los mensajes de un mismo inmueble, ambos configurables. Pruebas.
 - [ ] Hecha y probada
+
+## T27. No pelear con otra copia de Pipo
+- Cubre: RF-34
+- Hecho cuando: con el aviso de sesión reemplazada (440) Pipo no reconecta, avisa y se apaga con código 2. Pruebas.
+- [ ] Hecha y probada
+
+## T28. Errores inesperados apagan con código de salida
+- Cubre: RF-35
+- Hecho cuando: un error no de red (también promesas rechazadas) se registra y apaga a Pipo con código 1; los de red no. Pruebas.
+- [ ] Hecha y probada
+
+## T29. Comando estado y aviso de silencio
+- Cubre: RF-36, RF-37
+- Hecho cuando: *estado* responde con conexión, último mensaje, grupos activos, publicaciones sin leer y modelo; tras 3 horas sin mensajes se avisa en pantalla. Pruebas.
+- [ ] Hecha y probada
+
+## T30. Fallos temporales de la IA no descartan publicaciones
+- Cubre: RF-38
+- Hecho cuando: 429, errores 5xx y cortes de red dejan la publicación pendiente sin gastar intentos y detienen la lectura de ese momento. Pruebas.
+- [ ] Hecha y probada
+
+## T31. Sin espera dentro del inmueble y sesión de búsqueda guardada
+- Cubre: RF-16, RF-39
+- Hecho cuando: la publicación, las fotos y el contacto de un inmueble salen sin espera entre sí y solo hay 7 segundos antes del siguiente inmueble; «más» y «busca de nuevo» funcionan después de reiniciar Pipo. Pruebas.
+- [ ] Hecha y probada
+
+## T32. Entender mensajes que continúan la búsqueda
+- Cubre: RF-40
+- Hecho cuando: la IA recibe reglas del negocio, el resumen de la última búsqueda y los últimos 10 mensajes del chat; «envíame solo 1 más» muestra 1 resultado más; un reclamo como «me dijiste 3 y enviaste 2» recibe una respuesta corta y cordial de la IA; el historial sobrevive a un reinicio. Pruebas.
+- [ ] Hecha y probada

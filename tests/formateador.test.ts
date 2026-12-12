@@ -4,7 +4,9 @@ import {
   formatearAclaracion,
   formatearError,
   formatearInmueble,
+  formatearAvanceBusqueda,
   formatearCierre,
+  formatearEstado,
   formatearResumen,
   marcarComoPipo,
   SEPARADOR_RESULTADOS,
@@ -127,5 +129,30 @@ describe("marcarComoPipo", () => {
     expect(() => formatearCierre(0, 1)).toThrowError(/total/);
     expect(() => formatearCierre(5, 0)).toThrowError(/enviada/);
     expect(() => formatearCierre(5, 6)).toThrowError(/enviada/);
+  });
+
+  it("describe el estado: conectado, hace cuánto llegó el último mensaje y los conteos", () => {
+    const ahoraMs = 1_800_000_000_000;
+    const base = { conectado: true, ahoraMs, gruposActivos: 2, pendientes: 27, modeloIa: "gemini" };
+
+    const conectado = formatearEstado({ ...base, ultimoMensajeMs: ahoraMs - 125 * 60_000 });
+    expect(conectado).toContain("conectado a WhatsApp");
+    expect(conectado).toContain("hace 2 h 5 min");
+    expect(conectado).toContain("Grupos que leo: 2");
+    expect(conectado).toContain("Publicaciones sin leer: 27");
+    expect(conectado).toContain("IA: gemini");
+
+    expect(formatearEstado({ ...base, ultimoMensajeMs: ahoraMs - 10_000 })).toContain("hace menos de un minuto");
+    expect(formatearEstado({ ...base, ultimoMensajeMs: ahoraMs - 7 * 60_000 })).toContain("hace 7 min");
+    expect(formatearEstado({ ...base, ultimoMensajeMs: null })).toContain("todavía no he recibido");
+    expect(formatearEstado({ ...base, conectado: false, ultimoMensajeMs: null })).toContain("sin conexión");
+    expect(() => formatearEstado(null as never)).toThrow("obligatorios");
+  });
+
+  it("explica cuántos resultados se han enviado de la última búsqueda", () => {
+    expect(formatearAvanceBusqueda(3, 7)).toContain("encontré 7 y te he enviado 3");
+    expect(formatearAvanceBusqueda(7, 7)).toContain("ya te los envié todos");
+    expect(() => formatearAvanceBusqueda(8, 7)).toThrow("válidos");
+    expect(() => formatearAvanceBusqueda(-1, 7)).toThrow("válidos");
   });
 });
