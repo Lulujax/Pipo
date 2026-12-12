@@ -71,6 +71,7 @@ export function buscarInmuebles(
 
   loggerInstancia.info(
     {
+      candidatos: candidatos.length,
       total,
       tipo: filtrosValidados.tipo,
       operacion: filtrosValidados.operacion,

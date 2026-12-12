@@ -170,6 +170,13 @@ export async function iniciarPipo(): Promise<void> {
   });
 
   const repositorioMensajes = crearRepositorioMensajes(baseDatos);
+  const limpiarGruposNoActivados = (): void => {
+    const borrados = repositorioMensajes.borrarDeGruposNoActivados();
+    if (borrados > 0) {
+      logger.info({ borrados }, "mensajes de grupos no activados borrados");
+    }
+  };
+  limpiarGruposNoActivados();
   const leerPublicacion = crearManejadorGrupos({
     estaActivo: repositorioGrupos.estaActivo,
     extraer: async (texto) => {
@@ -220,7 +227,13 @@ export async function iniciarPipo(): Promise<void> {
       lid: extraerUsuarioDeJid(socketActual?.user?.lid),
     }),
     fueEnviadoPorPipo: (idMensaje) => idsEnviados.has(idMensaje),
-    procesarComando,
+    procesarComando: async (texto) => {
+      const respuesta = await procesarComando(texto);
+      if (respuesta !== null) {
+        limpiarGruposNoActivados();
+      }
+      return respuesta;
+    },
     ponerAlDia: (filtros, alEmpezar) => lector(filtros.tipo, alEmpezar),
     interpretar: (texto) => interpretarConsulta(texto, clienteIa, logger),
     buscar: (filtros) => buscarInmuebles(repositorio, filtros, logger),

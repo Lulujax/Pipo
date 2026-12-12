@@ -43,6 +43,19 @@ describe("lectura al consultar", () => {
     expect(mensajes.listarPendientes()).toHaveLength(1);
   });
 
+  it("borra lo guardado de grupos que ya no están activados y conserva lo de los activos", () => {
+    grupos.activar(["1@g.us", "2@g.us"]);
+    mensajes.guardar([mensaje("A", "Vendo galpón", "1@g.us"), mensaje("B", "Vendo casa", "2@g.us")]);
+
+    expect(mensajes.borrarDeGruposNoActivados()).toBe(0);
+
+    grupos.desactivar(["2@g.us"]);
+
+    expect(mensajes.borrarDeGruposNoActivados()).toBe(1);
+    expect(mensajes.listarPendientes()).toHaveLength(1);
+    expect(mensajes.borrarDeGruposNoActivados()).toBe(0);
+  });
+
   it("lee al pedir y solo lo del tipo buscado", async () => {
     grupos.activar(["1@g.us"]);
     mensajes.guardar([mensaje("A", "Vendo galpón 300 m2"), mensaje("B", "Vendo casa"), mensaje("C", "Alquilo galpón", "2@g.us")]);

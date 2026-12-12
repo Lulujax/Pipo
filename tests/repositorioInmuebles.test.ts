@@ -17,6 +17,12 @@ function crearLoggerSilencioso() {
   return crearLogger("silent", destino);
 }
 
+function abrirBaseDatosConGrupoActivo(): ReturnType<typeof abrirBaseDatos> {
+  const baseDatos = abrirBaseDatos(":memory:");
+  baseDatos.prepare("INSERT INTO grupos_activos (idGrupo) VALUES (?)").run("12345@g.us");
+  return baseDatos;
+}
+
 function crearPublicacionBase(
   sobreescritura: Partial<PublicacionInmueble> = {},
 ): PublicacionInmueble {
@@ -43,7 +49,7 @@ function crearPublicacionBase(
 
 describe("repositorioInmuebles", () => {
   it("guarda un inmueble nuevo y devuelve guardado en true con su id", () => {
-    const baseDatos = abrirBaseDatos(":memory:");
+    const baseDatos = abrirBaseDatosConGrupoActivo();
     try {
       const repositorio = crearRepositorioInmuebles(
         baseDatos,
@@ -59,7 +65,7 @@ describe("repositorioInmuebles", () => {
   });
 
   it("evita duplicados por idMensaje devolviendo guardado en false y el id original", () => {
-    const baseDatos = abrirBaseDatos(":memory:");
+    const baseDatos = abrirBaseDatosConGrupoActivo();
     try {
       const repositorio = crearRepositorioInmuebles(
         baseDatos,
@@ -84,7 +90,7 @@ describe("repositorioInmuebles", () => {
   });
 
   it("filtra candidatos por tipo y operación y ordena por publicadoEn descendente", () => {
-    const baseDatos = abrirBaseDatos(":memory:");
+    const baseDatos = abrirBaseDatosConGrupoActivo();
     try {
       const repositorio = crearRepositorioInmuebles(
         baseDatos,
@@ -135,7 +141,7 @@ describe("repositorioInmuebles", () => {
   });
 
   it("limita la consulta de candidatos al máximo configurado", () => {
-    const baseDatos = abrirBaseDatos(":memory:");
+    const baseDatos = abrirBaseDatosConGrupoActivo();
     try {
       const repositorio = crearRepositorioInmuebles(
         baseDatos,
@@ -163,7 +169,7 @@ describe("repositorioInmuebles", () => {
   });
 
   it("lanza error al intentar guardar una publicación con fecha inválida", () => {
-    const baseDatos = abrirBaseDatos(":memory:");
+    const baseDatos = abrirBaseDatosConGrupoActivo();
     try {
       const repositorio = crearRepositorioInmuebles(
         baseDatos,
@@ -175,6 +181,22 @@ describe("repositorioInmuebles", () => {
           crearPublicacionBase({ publicadoEn: "fecha-invalida" }),
         ),
       ).toThrowError(/publicadoEn/);
+    } finally {
+      baseDatos.close();
+    }
+  });
+
+  it("no devuelve inmuebles de grupos que no están activados", () => {
+    const baseDatos = abrirBaseDatosConGrupoActivo();
+    try {
+      const repositorio = crearRepositorioInmuebles(baseDatos, crearLoggerSilencioso());
+      repositorio.guardarInmueble(crearPublicacionBase({ idMensaje: "activo" }));
+      repositorio.guardarInmueble(crearPublicacionBase({ idMensaje: "ajeno", idGrupo: "999@g.us" }));
+
+      const ids = repositorio.buscarCandidatos({ tipo: "galpon" }).map((inmueble) => inmueble.idMensaje);
+
+      expect(ids).toEqual(["activo"]);
+      expect(repositorio.buscarCandidatos({ tipo: "casa" })).toEqual([]);
     } finally {
       baseDatos.close();
     }

@@ -165,7 +165,7 @@ export function buscarCandidatos(
   filtros: Partial<FiltrosBusqueda>,
 ): InmuebleGuardado[] {
   const filtrosValidados = crearFiltrosBusqueda(filtros);
-  const condiciones: string[] = [];
+  const condiciones: string[] = ["idGrupo IN (SELECT idGrupo FROM grupos_activos)"];
   const parametros: string[] = [];
 
   if (filtrosValidados.tipo !== undefined) {

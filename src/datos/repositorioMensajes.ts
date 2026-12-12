@@ -19,6 +19,7 @@ export interface RepositorioMensajes {
   listarPendientes(): WAMessage[];
   marcarLeido(idMensaje: string): void;
   registrarFallo(idMensaje: string): void;
+  borrarDeGruposNoActivados(): number;
 }
 
 const CONDICION_PENDIENTE = `
@@ -95,7 +96,16 @@ export function crearRepositorioMensajes(baseDatos: Database.Database): Reposito
       .filter((mensaje) => mensaje.key.id !== original.key.id && remitenteDe(mensaje) === remitenteDe(original));
   };
 
+  const borrarDeGruposNoActivados = (): number =>
+    baseDatos.transaction(() => {
+      const condicion = "idGrupo NOT IN (SELECT idGrupo FROM grupos_activos)";
+      const mensajes = baseDatos.prepare(`DELETE FROM mensajes_grupo WHERE ${condicion}`).run().changes;
+      const fotos = baseDatos.prepare(`DELETE FROM fotos_grupo WHERE ${condicion}`).run().changes;
+      return mensajes + fotos;
+    })();
+
   return {
+    borrarDeGruposNoActivados,
     buscarOriginal: (idMensaje) => {
       const fila = baseDatos
         .prepare("SELECT idMensaje, clave, contenido FROM mensajes_grupo WHERE idMensaje = ?")
