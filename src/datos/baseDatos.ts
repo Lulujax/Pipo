@@ -52,6 +52,25 @@ const SQL_CREAR_TABLA_FOTOS_GRUPO = `
   )
 `;
 
+const SQL_CREAR_TABLA_SESIONES_BUSQUEDA = `
+  CREATE TABLE IF NOT EXISTS sesiones_busqueda (
+    chat TEXT PRIMARY KEY,
+    filtros TEXT,
+    resultados TEXT NOT NULL,
+    posicion INTEGER NOT NULL,
+    cantidad INTEGER NOT NULL
+  )
+`;
+
+const SQL_CREAR_TABLA_HISTORIAL_CHAT = `
+  CREATE TABLE IF NOT EXISTS historial_chat (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat TEXT NOT NULL,
+    rol TEXT NOT NULL,
+    texto TEXT NOT NULL
+  )
+`;
+
 const SQL_CREAR_INDICE_CANDIDATOS = `
   CREATE INDEX IF NOT EXISTS idx_inmuebles_tipo_operacion_fecha
   ON inmuebles (tipo, operacion, publicadoEn DESC)
@@ -78,6 +97,8 @@ export function abrirBaseDatos(ruta: string): Database.Database {
   baseDatos.exec(SQL_CREAR_TABLA_GRUPOS_ACTIVOS);
   baseDatos.exec(SQL_CREAR_TABLA_MENSAJES_GRUPO);
   baseDatos.exec(SQL_CREAR_TABLA_FOTOS_GRUPO);
+  baseDatos.exec(SQL_CREAR_TABLA_SESIONES_BUSQUEDA);
+  baseDatos.exec(SQL_CREAR_TABLA_HISTORIAL_CHAT);
 
   return baseDatos;
 }
