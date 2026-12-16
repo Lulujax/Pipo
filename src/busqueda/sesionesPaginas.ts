@@ -33,6 +33,7 @@ export interface SesionesPaginas {
   obtenerFiltros(chat: string): FiltrosBusqueda | null;
   obtenerContexto(chat: string): ContextoSesion | null;
   siguientePagina(chat: string, cantidad?: number): PaginaResultados | null;
+  quitar(idMensaje: string): void;
   limpiar(chat: string): void;
 }
 
@@ -166,6 +167,21 @@ export function crearSesionesPaginas(baseDatos?: Database.Database): SesionesPag
         desde,
         total: sesion.resultados.length,
       };
+    },
+
+    quitar(idMensaje: string): void {
+      const guardados =
+        (baseDatos?.prepare("SELECT chat FROM sesiones_busqueda").all() as { chat: string }[] | undefined)?.map((fila) => fila.chat) ?? [];
+      for (const chat of new Set([...sesiones.keys(), ...guardados])) {
+        const sesion = obtener(chat);
+        const indice = sesion?.resultados.findIndex((inmueble) => inmueble.idMensaje === idMensaje) ?? -1;
+        if (sesion === undefined || indice < 0) {
+          continue;
+        }
+        sesion.resultados.splice(indice, 1);
+        sesion.posicion -= indice < sesion.posicion ? 1 : 0;
+        escribir(chat, sesion);
+      }
     },
 
     limpiar(chat: string): void {

@@ -19,6 +19,7 @@ import {
   formatearSaludoBreve,
   formatearAvanceBusqueda,
   formatearSinBusquedaPrevia,
+  formatearSinConexionGrupos,
   formatearSinMas,
   formatearSinResultados,
 } from "../src/respuestas/formateador.js";
@@ -53,10 +54,12 @@ function crearInmuebleGuardado(
   };
 }
 
+let siguienteId = 0;
+
 function crearMensaje(campos: Record<string, unknown> = {}): WAMessage {
   return {
     key: {
-      id: "CONS-1",
+      id: `CONS-${(siguienteId += 1)}`,
       remoteJid: CHAT_AGENTE,
       fromMe: false,
     },
@@ -81,11 +84,7 @@ function crearLoggerConCaptura() {
   };
 }
 
-const NUMERO_PROPIO = "584249990000";
-const CHAT_PROPIO = `${NUMERO_PROPIO}@s.whatsapp.net`;
 const propias = {
-  obtenerIdentidad: () => ({ numero: NUMERO_PROPIO, lid: "777000" }),
-  fueEnviadoPorPipo: (idMensaje: string) => idMensaje === "DE-PIPO",
   procesarComando: async (texto: string) => (texto === "grupos" ? "lista de grupos" : null),
 };
 
@@ -155,21 +154,22 @@ describe("crearManejadorConsultas", () => {
 
     await crearManejador()(crearMensaje({ message: { conversation: "mándame 20 galpones" } }));
 
-    expect(enviados).toHaveLength(7);
+    expect(enviados).toHaveLength(11);
     expect(enviados[0]?.chat).toBe(CHAT_AGENTE);
-    expect(enviados[0]?.texto).toContain("He encontrado 8 resultados");
+    expect(enviados[0]?.texto).toContain("He encontrado 8 resultados que coinciden con: galpón.");
+    const inmuebles = enviados.filter((envio) => envio.texto !== "----------");
     expect(enviados[0]?.texto).toContain("del 1 al 5");
     expect(enviados[0]?.texto).toContain("Escribe *más*");
     expect(enviados[0]?.rutaImagen).toBeUndefined();
 
-    expect(enviados[1]?.texto).toContain("🏢 1. Galpón");
-    expect(enviados[1]?.rutaImagen).toBe("data/fotos/existe.jpg");
+    expect(inmuebles[1]?.texto).toContain("🏢 1. Galpón");
+    expect(inmuebles[1]?.rutaImagen).toBe("data/fotos/existe.jpg");
 
-    expect(enviados[2]?.texto).toContain("🏢 2. Galpón");
-    expect(enviados[2]?.rutaImagen).toBeUndefined();
+    expect(inmuebles[2]?.texto).toContain("🏢 2. Galpón");
+    expect(inmuebles[2]?.rutaImagen).toBeUndefined();
 
-    expect(enviados[5]?.texto).toContain("🏢 5. Galpón");
-    expect(enviados[6]?.texto).toBe("Te envié 5 de 8. Escribe *más* para ver los siguientes.");
+    expect(inmuebles[5]?.texto).toContain("🏢 5. Galpón");
+    expect(inmuebles[6]?.texto).toBe("Te envié 5 de 8. Escribe *más* para ver los siguientes.");
   });
 
   it("después de reiniciar, 'más' y 'busca de nuevo' siguen funcionando porque la sesión está en la base de datos", async () => {
@@ -220,12 +220,12 @@ describe("crearManejadorConsultas", () => {
       logger: crearLoggerConCaptura().logger,
     })(crearMensaje({ message: { conversation: "galpón" } }));
 
-    expect(grupos.slice(1, 4)).toEqual([
+    expect(grupos.slice(0, 3)).toEqual([
       ["publicación 1", "contacto 1", "----------"],
       ["publicación 2", "contacto 2", "----------"],
       ["publicación 3", "contacto 3"],
     ]);
-    expect(grupos[4]?.[0]).toBe("Listo, te envié todos los resultados.");
+    expect(grupos[3]?.[0]).toBe("Listo, te envié todos los resultados.");
   });
 
   it("manda el resumen de la búsqueda a la IA, pide 'solo 1 más' y responde un comentario con el avance", async () => {
@@ -290,18 +290,18 @@ describe("crearManejadorConsultas", () => {
 
     const manejador = crearManejador();
     await manejador(crearMensaje({ message: { conversation: "galpón" } }));
-    expect(enviados).toHaveLength(5);
+    expect(enviados).toHaveLength(7);
     expect(enviados[0]?.texto).toContain("del 1 al 3");
-    expect(enviados[4]?.texto).toBe("Te envié 3 de 5. Escribe *más* para ver los siguientes.");
+    expect(enviados.at(-1)?.texto).toBe("Te envié 3 de 5. Escribe *más* para ver los siguientes.");
 
     enviados = [];
     await manejador(crearMensaje({ message: { conversation: "más" } }));
-    expect(enviados).toHaveLength(4);
-    expect(enviados[3]?.texto).toBe("Listo, te envié todos los resultados.");
+    expect(enviados).toHaveLength(5);
+    expect(enviados.at(-1)?.texto).toBe("Listo, te envié todos los resultados.");
     expect(enviados[0]?.texto).toContain("Te envío del 4 al 5 de 5.");
     expect(enviados[0]?.texto).not.toContain("Escribe *más*");
     expect(enviados[1]?.texto).toContain("🏢 4. Galpón");
-    expect(enviados[2]?.texto).toContain("🏢 5. Galpón");
+    expect(enviados[3]?.texto).toContain("🏢 5. Galpón");
 
     enviados = [];
     await manejador(crearMensaje({ message: { conversation: "más" } }));
@@ -359,22 +359,6 @@ describe("crearManejadorConsultas", () => {
     expect(enviados[0]).toEqual({ chat: CHAT_AGENTE, texto: formatearSaludoBreve() });
   });
 
-  it("ignora lo que Pipo mismo escribió aunque WhatsApp se lo entregue de nuevo", async () => {
-    const propios = [
-      { conversation: "🤖 ¡Hola! Soy Pipo" },
-      { conversation: "----------" },
-      { conversation: "*Contacto del asesor encargado*\nWhatsApp: +58" },
-      { extendedTextMessage: { text: "Vendo galpón", contextInfo: { isForwarded: true } } },
-    ];
-
-    for (const [indice, message] of propios.entries()) {
-      await crearManejador()(crearMensaje({ key: { id: `PROPIO-${indice}`, remoteJid: CHAT_AGENTE, fromMe: false }, message }));
-    }
-
-    expect(interpretar).not.toHaveBeenCalled();
-    expect(enviados).toEqual([]);
-  });
-
   it("error de la IA envía formatearError", async () => {
     interpretar.mockRejectedValue(new Error("timeout de API"));
 
@@ -401,33 +385,98 @@ describe("crearManejadorConsultas", () => {
     expect(salida).not.toContain(otroNumero);
   });
 
-  it("responde en el chat de la dueña consigo misma, por número o por LID", async () => {
+  it("con acceso abierto responde a cualquier persona, pero nunca a grupos, canales ni a sí mismo", async () => {
     interpretar.mockResolvedValue({ tipo: "vaga" });
-    const manejador = crearManejador();
+    const manejador = crearManejadorConsultas({
+      ...propias,
+      numeroAgente: null,
+      accesoAbierto: true,
+      interpretar,
+      buscar,
+      sesiones,
+      cola,
+      logger: crearLoggerConCaptura().logger,
+    });
 
-    await manejador(crearMensaje({ key: { id: "YO-1", remoteJid: CHAT_PROPIO, fromMe: true } }));
-    await manejador(crearMensaje({ key: { id: "YO-2", remoteJid: "777000@lid", fromMe: true } }));
+    await manejador(crearMensaje({ key: { id: "A", remoteJid: "584129998877@s.whatsapp.net", fromMe: false } }));
+    await manejador(crearMensaje({ key: { id: "B", remoteJid: "777000@lid", fromMe: false } }));
+    await manejador(crearMensaje({ key: { id: "C", remoteJid: "120363@g.us", fromMe: false } }));
+    await manejador(crearMensaje({ key: { id: "D", remoteJid: "120363@newsletter", fromMe: false } }));
+    await manejador(crearMensaje({ key: { id: "E", remoteJid: "584129998877@s.whatsapp.net", fromMe: true } }));
 
-    expect(enviados.map((envio) => envio.chat)).toEqual([CHAT_PROPIO, "777000@lid"]);
+    expect(enviados.map((envio) => envio.chat)).toEqual(["584129998877@s.whatsapp.net", "777000@lid"]);
   });
 
-  it("no responde a sus propias respuestas ni a mensajes de la dueña a terceros", async () => {
+  it("atiende una sola vez un mensaje que WhatsApp entrega dos veces", async () => {
+    interpretar.mockResolvedValue({ tipo: "vaga" });
     const manejador = crearManejador();
+    const mensaje = crearMensaje();
 
-    await manejador(crearMensaje({ key: { id: "DE-PIPO", remoteJid: CHAT_PROPIO, fromMe: true } }));
-    await manejador(crearMensaje({ key: { id: "A-OTRO", remoteJid: "584120000000@s.whatsapp.net", fromMe: true } }));
+    await manejador(mensaje);
+    await manejador(mensaje);
 
-    expect(interpretar).not.toHaveBeenCalled();
-    expect(enviados).toHaveLength(0);
+    expect(enviados).toHaveLength(1);
+  });
+
+  it("si un inmueble no se puede preparar o enviar, sigue con los demás y lo avisa", async () => {
+    buscar.mockReturnValue({ total: 3, resultadosOrdenados: [1, 2, 3].map((id) => crearInmuebleGuardado(id)) });
+    cola.encolarGrupo = vi.fn(async (grupo: readonly EnvioMensaje[]) => {
+      if (grupo[0]?.texto === "publicación 2") {
+        throw new Error("se cortó");
+      }
+      enviados.push(...grupo);
+    });
+    const manejador = crearManejadorConsultas({
+      ...propias,
+      numeroAgente: NUMERO_AGENTE,
+      interpretar,
+      buscar,
+      sesiones,
+      cola,
+      armarEnvios: async (chat, inmueble) => {
+        if (inmueble.id === 1) {
+          throw new Error("sin fotos");
+        }
+        return [{ chat, texto: `publicación ${inmueble.id}` }];
+      },
+      logger: crearLoggerConCaptura().logger,
+    });
+
+    await manejador(crearMensaje());
+
+    const textos = enviados.map((envio) => envio.texto);
+    expect(textos).toContain("publicación 3");
+    expect(textos.some((texto) => texto.startsWith("2 inmuebles no te llegaron completos"))).toBe(true);
+    expect(textos.at(-1)).toBe("Listo, te envié todos los resultados.");
+  });
+
+  it("no cuenta los inmuebles sin contacto y avisa si no hay conexión con los grupos", async () => {
+    buscar.mockReturnValue({ total: 2, resultadosOrdenados: [crearInmuebleGuardado(1), crearInmuebleGuardado(2)] });
+    const manejador = crearManejadorConsultas({
+      ...propias,
+      numeroAgente: NUMERO_AGENTE,
+      interpretar,
+      buscar,
+      sesiones,
+      cola,
+      hayConexionGrupos: () => false,
+      filtrarContactables: async (resultados) => resultados.filter((inmueble) => inmueble.id === 2),
+      logger: crearLoggerConCaptura().logger,
+    });
+
+    await manejador(crearMensaje());
+
+    expect(enviados[0]?.texto).toBe(formatearSinConexionGrupos());
+    expect(enviados[1]?.texto).toContain("He encontrado 1 resultado que coincide con: galpón.");
   });
 
   it("responde un comando sin llamar a la IA", async () => {
     await crearManejador()(
-      crearMensaje({ key: { id: "CMD", remoteJid: CHAT_PROPIO, fromMe: true }, message: { conversation: "grupos" } }),
+      crearMensaje({ message: { conversation: "grupos" } }),
     );
 
     expect(interpretar).not.toHaveBeenCalled();
-    expect(enviados).toEqual([{ chat: CHAT_PROPIO, texto: "lista de grupos" }]);
+    expect(enviados).toEqual([{ chat: CHAT_AGENTE, texto: "lista de grupos" }]);
   });
 
   it("ignora mensajes propios aunque vengan del chat de la agente", async () => {

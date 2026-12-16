@@ -52,32 +52,12 @@ export function resolverTelefonoRemitente(clave: ClaveMensaje): string | null {
   return null;
 }
 
-export interface IdentidadPropia {
-  numero: string | null;
-  lid: string | null;
-}
-
 export function extraerUsuarioDeJid(jid: string | null | undefined): string | null {
   if (typeof jid !== "string" || !jid.includes("@")) {
     return null;
   }
   const usuario = jid.split("@")[0]?.split(":")[0];
   return usuario !== undefined && /^\d+$/.test(usuario) ? usuario : null;
-}
-
-export function esChatPropio(clave: ClaveMensaje, identidad: IdentidadPropia): boolean {
-  const jid = validarClave(clave).remoteJid;
-  if (typeof jid !== "string" || jid.endsWith(SUFIJO_JID_GRUPO)) {
-    return false;
-  }
-  const usuario = extraerUsuarioDeJid(jid);
-  if (usuario === null) {
-    return false;
-  }
-  if (jid.endsWith("@lid")) {
-    return usuario === identidad.lid;
-  }
-  return jid.endsWith(SUFIJO_JID_PERSONA) && usuario === identidad.numero;
 }
 
 export function esChatDeAgente(clave: ClaveMensaje, numeroAgente: string): boolean {

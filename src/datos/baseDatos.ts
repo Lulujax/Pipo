@@ -71,10 +71,34 @@ const SQL_CREAR_TABLA_HISTORIAL_CHAT = `
   )
 `;
 
+const SQL_CREAR_TABLA_BAJAS = `
+  CREATE TABLE IF NOT EXISTS bajas (
+    idMensaje TEXT PRIMARY KEY,
+    fecha TEXT NOT NULL
+  )
+`;
+
+const SQL_CREAR_TABLA_CONTACTOS = `
+  CREATE TABLE IF NOT EXISTS contactos (
+    jid TEXT PRIMARY KEY,
+    lid TEXT,
+    telefono TEXT,
+    nombreGuardado TEXT,
+    nombrePerfil TEXT
+  )
+`;
+
 const SQL_CREAR_INDICE_CANDIDATOS = `
   CREATE INDEX IF NOT EXISTS idx_inmuebles_tipo_operacion_fecha
   ON inmuebles (tipo, operacion, publicadoEn DESC)
 `;
+
+function agregarColumnaSiFalta(baseDatos: Database.Database, tabla: string, columna: string, tipo: string): void {
+  const columnas = baseDatos.pragma(`table_info(${tabla})`) as { name: string }[];
+  if (!columnas.some((existente) => existente.name === columna)) {
+    baseDatos.exec(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${tipo}`);
+  }
+}
 
 export function abrirBaseDatos(ruta: string): Database.Database {
   if (typeof ruta !== "string" || ruta.trim().length === 0) {
@@ -99,6 +123,12 @@ export function abrirBaseDatos(ruta: string): Database.Database {
   baseDatos.exec(SQL_CREAR_TABLA_FOTOS_GRUPO);
   baseDatos.exec(SQL_CREAR_TABLA_SESIONES_BUSQUEDA);
   baseDatos.exec(SQL_CREAR_TABLA_HISTORIAL_CHAT);
+
+  baseDatos.exec(SQL_CREAR_TABLA_BAJAS);
+  baseDatos.exec(SQL_CREAR_TABLA_CONTACTOS);
+  baseDatos.exec("CREATE INDEX IF NOT EXISTS idx_contactos_telefono ON contactos (telefono)");
+  baseDatos.exec("CREATE INDEX IF NOT EXISTS idx_contactos_lid ON contactos (lid)");
+  agregarColumnaSiFalta(baseDatos, "inmuebles", "nombreContacto", "TEXT");
 
   return baseDatos;
 }

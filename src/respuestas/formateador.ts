@@ -1,5 +1,7 @@
 import type { PublicacionInmueble } from "../datos/repositorioInmuebles.js";
+import type { FiltrosBusqueda } from "../dominio/filtros.js";
 import type { TipoInmueble } from "../dominio/inmueble.js";
+import type { ContactoAsesor } from "./fichaContacto.js";
 
 const ETIQUETAS_TIPO: Record<TipoInmueble, string> = {
   galpon: "Galpón",
@@ -102,6 +104,7 @@ export function formatearResumen(
   total: number,
   mostrados: number,
   desde: number,
+  filtros?: FiltrosBusqueda,
 ): string {
   if (!Number.isInteger(total) || total < 1) {
     throw new Error("El total de resultados debe ser un entero mayor o igual a uno");
@@ -123,7 +126,13 @@ export function formatearResumen(
       ? `Te envío el resultado ${inicio} de ${total}.`
       : `Te envío del ${inicio} al ${fin} de ${total}.`;
   }
-  const base = `He encontrado ${total} ${total === 1 ? "resultado" : "resultados"}.`;
+  const criterios = filtros === undefined ? "" : formatearCriterios(filtros);
+  const coincidencia = criterios.length === 0 ? "" : ` que ${total === 1 ? "coincide" : "coinciden"} con: ${criterios}`;
+  const orden =
+    filtros?.metrajeM2 === undefined || total === 1
+      ? ""
+      : ` Primero van los más cercanos a ${formatearNumero(filtros.metrajeM2)} m².`;
+  const base = `He encontrado ${total} ${total === 1 ? "resultado" : "resultados"}${coincidencia}.${orden}`;
   if (mostrados === total) {
     return base;
   }
@@ -145,24 +154,62 @@ export function marcarComoPipo(texto: string): string {
 }
 
 export interface DatosContacto {
-  nombre: string | null;
-  telefonoRemitente: string | null;
-  telefonoPublicacion: string | null;
+  contacto: ContactoAsesor;
   nombreGrupo: string;
   publicadoEn: string;
+  otrosGrupos: number;
 }
 
 export function formatearContacto(datos: DatosContacto): string {
-  const lineas = ["*Contacto del asesor encargado*"];
-  if (datos.nombre !== null && datos.nombre.trim().length > 0) {
-    lineas.push(datos.nombre.trim());
-  }
-  lineas.push(datos.telefonoRemitente === null ? "WhatsApp: no disponible" : `WhatsApp: +${datos.telefonoRemitente}`);
-  if (datos.telefonoPublicacion !== null) {
-    lineas.push(`Teléfono en la publicación: ${datos.telefonoPublicacion}`);
+  const { principal, secundaria, remitenteConocido } = datos.contacto;
+  const lineas = remitenteConocido
+    ? ["*Lo compartió en el grupo:*", principal.nombre, `WhatsApp: +${principal.telefono}`]
+    : [
+        "*Contacto escrito en la publicación:*",
+        principal.nombre,
+        `Teléfono: +${principal.telefono}`,
+        "WhatsApp no me mostró el número de quien lo compartió.",
+      ];
+  if (secundaria !== null) {
+    lineas.push(`En la publicación aparece además: ${secundaria.nombre}, +${secundaria.telefono}`);
   }
   lineas.push(`Grupo: ${datos.nombreGrupo}, ${formatearFecha(datos.publicadoEn)}`);
+  if (datos.otrosGrupos > 0) {
+    lineas.push(`También está en ${datos.otrosGrupos} ${datos.otrosGrupos === 1 ? "grupo más" : "grupos más"}.`);
+  }
   return lineas.join("\n");
+}
+
+export function formatearFotosFaltantes(faltantes: number): string {
+  return faltantes === 1
+    ? "Una foto de este inmueble ya no está disponible en WhatsApp. Puedes pedírsela al asesor."
+    : `${faltantes} fotos de este inmueble ya no están disponibles en WhatsApp. Puedes pedírselas al asesor.`;
+}
+
+export function formatearEnvioIncompleto(incompletos: number): string {
+  return incompletos === 1
+    ? "Uno de los inmuebles no te llegó completo por un problema momentáneo. Escribe *busca de nuevo* y te lo reenvío."
+    : `${incompletos} inmuebles no te llegaron completos por un problema momentáneo. Escribe *busca de nuevo* y te los reenvío.`;
+}
+
+export function formatearSinConexionGrupos(): string {
+  return "Ahora mismo no tengo conexión con tus grupos. Te respondo con lo último que tenía guardado.";
+}
+
+export function formatearGruposNoDisponibles(): string {
+  return "Ahora mismo no tengo conexión con tus grupos, así que no puedo mostrarte la lista. Inténtalo en unos minutos.";
+}
+
+export function formatearCriterios(filtros: FiltrosBusqueda): string {
+  return [
+    filtros.tipo === undefined || filtros.tipo === "otro" ? null : ETIQUETAS_TIPO[filtros.tipo].toLowerCase(),
+    filtros.operacion ?? null,
+    filtros.zona ?? null,
+    filtros.metrajeMinimo === undefined ? null : `desde ${formatearNumero(filtros.metrajeMinimo)} m²`,
+    filtros.precioMaximo === undefined ? null : `hasta ${formatearNumero(filtros.precioMaximo)}`,
+  ]
+    .filter((criterio) => criterio !== null)
+    .join(", ");
 }
 
 export function formatearRevisando(porLeer: number): string {
@@ -220,9 +267,14 @@ export function formatearCierre(total: number, enviadosHasta: number): string {
   return `Te envié ${enviadosHasta} de ${total}. Escribe *más* para ver los siguientes.`;
 }
 
-export interface DatosEstado {
+export interface DatosConexion {
   conectado: boolean;
   ultimoMensajeMs: number | null;
+}
+
+export interface DatosEstado {
+  pipo: DatosConexion;
+  grupos: DatosConexion;
   ahoraMs: number;
   gruposActivos: number;
   pendientes: number;
@@ -231,7 +283,7 @@ export interface DatosEstado {
 
 function describirHace(ultimoMensajeMs: number | null, ahoraMs: number): string {
   if (ultimoMensajeMs === null) {
-    return "todavía no he recibido mensajes desde que me conecté";
+    return "ninguno desde que me encendieron";
   }
   const minutos = Math.max(0, Math.floor((ahoraMs - ultimoMensajeMs) / 60_000));
   if (minutos < 1) {
@@ -243,13 +295,18 @@ function describirHace(ultimoMensajeMs: number | null, ahoraMs: number): string 
   return `hace ${Math.floor(minutos / 60)} h ${minutos % 60} min`;
 }
 
+function describirConexion(nombre: string, conexion: DatosConexion, ahoraMs: number): string {
+  const situacion = conexion.conectado ? "conectado" : "sin conexión";
+  return `${nombre}: ${situacion}. Último mensaje: ${describirHace(conexion.ultimoMensajeMs, ahoraMs)}.`;
+}
+
 export function formatearEstado(datos: DatosEstado): string {
   if (!datos || !Number.isFinite(datos.ahoraMs)) {
     throw new Error("Los datos del estado son obligatorios");
   }
   return [
-    datos.conectado ? "Estado: conectado a WhatsApp." : "Estado: sin conexión con WhatsApp, intentando reconectar.",
-    `Último mensaje recibido: ${describirHace(datos.ultimoMensajeMs, datos.ahoraMs)}.`,
+    describirConexion("Mi número", datos.pipo, datos.ahoraMs),
+    describirConexion("WhatsApp de los grupos", datos.grupos, datos.ahoraMs),
     `Grupos que leo: ${datos.gruposActivos}.`,
     `Publicaciones sin leer: ${datos.pendientes}.`,
     `IA: ${datos.modeloIa}.`,

@@ -48,6 +48,15 @@ La Fase A es una prueba local: corre en la computadora de Luis, con un número d
 - **RF-38** SI la IA falla por algo temporal (límite de consultas, error del servidor de la IA o corte de red), ENTONCES EL SISTEMA no contará ese intento contra la publicación: la dejará pendiente, dejará de leer en ese momento y la volverá a intentar en la próxima búsqueda.
 - **RF-39** EL SISTEMA guardará en la base de datos la última búsqueda de cada chat (qué se pidió, los resultados y hasta dónde se mostró), para que «más» y «busca de nuevo» sigan funcionando aunque Pipo se reinicie.
 - **RF-40** EL SISTEMA guardará los últimos 10 mensajes de la conversación de cada chat (lo que escribe la agente y un resumen corto de lo que responde Pipo) y se los enviará a la IA junto con reglas claras del negocio y un resumen de la última búsqueda, para que entienda de qué se está hablando. Con eso la IA decidirá qué hacer: buscar, mostrar más (con la cantidad que pida, por ejemplo «envíame solo 1 más»), repetir la búsqueda, o responder ella misma con una frase corta y cordial cuando la agente haga un comentario, reclamo o pregunta sobre el trabajo de Pipo. Lo que no tenga que ver con el trabajo inmobiliario ni con Pipo seguirá recibiendo el rechazo amable (RF-32).
+- **RF-41** CUANDO el mismo inmueble aparezca publicado varias veces (en el mismo grupo o en grupos distintos), EL SISTEMA lo mostrará una sola vez, con la publicación más reciente y el contacto de quien la compartió, e indicará en cuántos grupos más está. Son el mismo inmueble cuando coinciden tipo, operación y zona, coincide al menos el metraje o el precio, y ningún dato conocido se contradice. Si es el mismo asesor, se acepta un cambio de precio de hasta 15 %. Ante la duda se muestran los dos.
+- **RF-42** CUANDO una publicación guardada sea borrada para todos en WhatsApp, EL SISTEMA la borrará de sus datos y la quitará también de la búsqueda en curso. SI Pipo estaba apagado cuando se borró, ENTONCES lo detectará cuando WhatsApp se lo entregue; lo que WhatsApp no entregue no se puede saber.
+- **RF-43** CUANDO una publicación guardada sea editada, EL SISTEMA guardará el texto nuevo y volverá a leer sus datos en la próxima búsqueda.
+- **RF-44** CUANDO un mensaje de un grupo activo diga que un inmueble guardado ya se vendió o alquiló, EL SISTEMA dejará de mostrarlo, junto con sus repetidos anteriores a ese aviso, sin pedir confirmación. Vale si responde a la publicación o a una de sus fotos, si la propia publicación se edita para decirlo, o si lo nombra suelto y sus datos señalan un solo inmueble. Las preguntas («¿ya se vendió?») y las negaciones («aún no se vende») no cuentan. Si nadie lo dice, se asume disponible. Una publicación nueva posterior al aviso vuelve a contar como disponible.
+
+- **RF-45** CUANDO Pipo muestre resultados, EL SISTEMA dirá en el resumen con qué coinciden (por ejemplo: «He encontrado 7 resultados que coinciden con: galpón, venta, Valencia, desde 2.000 m²»), sin decir cuántos descartó. El metraje aproximado solo ordena, así que se dirá aparte («Primero van los más cercanos a 3.000 m²»).
+- **RF-46** CUANDO la agente pida una zona, EL SISTEMA solo mostrará inmuebles cuya zona contenga las palabras pedidas; es preferible mostrar menos resultados que mostrar uno de otra zona.
+- **RF-47** EL SISTEMA ignorará las publicaciones con más días de antigüedad que el máximo configurado (por defecto 90, propuesto por Claude; se cambia con `DIAS_MAXIMOS_PUBLICACION`).
+
 - **RF-32** SI la agente escribe sobre un tema que no es buscar inmuebles, ENTONCES EL SISTEMA no lo atenderá y le pedirá, con amabilidad pero con seriedad, que no malgaste el uso de la IA porque está para trabajar.
 - **RF-22** EL SISTEMA se presentará como "Pipo" en sus respuestas (por ejemplo, el saludo y la pregunta de aclaración), con tono cordial y breve.
 
@@ -80,5 +89,5 @@ La Fase A es una prueba local: corre en la computadora de Luis, con un número d
 - Los 200 grupos reales y el número real de la clienta.
 - Panel web, varios usuarios, estadísticas.
 - Correr el modelo de IA en máquina propia (se usa por API).
-- Detectar que dos publicaciones distintas son el mismo inmueble.
+- Reconocer un inmueble repetido cuando sus publicaciones no traen ni metraje ni precio.
 - Responder audios o leer fotos sin texto.

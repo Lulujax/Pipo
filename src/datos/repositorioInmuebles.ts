@@ -41,6 +41,8 @@ export const esquemaPublicacionInmueble = esquemaInmueble.extend({
 
 export const esquemaInmuebleGuardado = esquemaPublicacionInmueble.extend({
   id: z.number().int().positive(),
+  bajaEn: z.string().nullish(),
+  otrosGrupos: z.number().int().min(0).optional(),
 });
 
 export type PublicacionInmueble = z.infer<typeof esquemaPublicacionInmueble>;
@@ -67,6 +69,7 @@ const SQL_INSERTAR_INMUEBLE = `
     habitaciones,
     banos,
     telefonoContacto,
+    nombreContacto,
     descripcion,
     idMensaje,
     idGrupo,
@@ -84,6 +87,7 @@ const SQL_INSERTAR_INMUEBLE = `
     @habitaciones,
     @banos,
     @telefonoContacto,
+    @nombreContacto,
     @descripcion,
     @idMensaje,
     @idGrupo,
@@ -130,7 +134,7 @@ export function guardarInmueble(
   loggerInstancia: Logger = loggerPorDefecto,
 ): ResultadoGuardado {
   const datos = validarPublicacion(publicacion);
-  const resultadoInsert = baseDatos.prepare(SQL_INSERTAR_INMUEBLE).run(datos);
+  const resultadoInsert = baseDatos.prepare(SQL_INSERTAR_INMUEBLE).run({ ...datos, nombreContacto: datos.nombreContacto ?? null });
 
   if (resultadoInsert.changes > 0) {
     const idInsertado = Number(resultadoInsert.lastInsertRowid);
@@ -163,10 +167,16 @@ export function guardarInmueble(
 export function buscarCandidatos(
   baseDatos: Database.Database,
   filtros: Partial<FiltrosBusqueda>,
+  publicadoDesde: string | null = null,
 ): InmuebleGuardado[] {
   const filtrosValidados = crearFiltrosBusqueda(filtros);
   const condiciones: string[] = ["idGrupo IN (SELECT idGrupo FROM grupos_activos)"];
   const parametros: string[] = [];
+
+  if (publicadoDesde !== null) {
+    condiciones.push("publicadoEn >= ?");
+    parametros.push(publicadoDesde);
+  }
 
   if (filtrosValidados.tipo !== undefined) {
     condiciones.push("tipo = ?");
@@ -193,13 +203,15 @@ export function buscarCandidatos(
       habitaciones,
       banos,
       telefonoContacto,
+      nombreContacto,
       descripcion,
       idMensaje,
       idGrupo,
       nombreGrupo,
       contactoRemitente,
       rutaFoto,
-      publicadoEn
+      publicadoEn,
+      (SELECT fecha FROM bajas WHERE bajas.idMensaje = inmuebles.idMensaje) AS bajaEn
     FROM inmuebles
     ${clausulaWhere}
     ORDER BY publicadoEn DESC
@@ -219,11 +231,12 @@ export function buscarCandidatos(
 export function crearRepositorioInmuebles(
   baseDatos: Database.Database,
   loggerInstancia: Logger = loggerPorDefecto,
+  obtenerFechaMinima: () => string | null = () => null,
 ): RepositorioInmuebles {
   return {
     guardarInmueble: (publicacion: PublicacionInmueble): ResultadoGuardado =>
       guardarInmueble(baseDatos, publicacion, loggerInstancia),
     buscarCandidatos: (filtros: Partial<FiltrosBusqueda>): InmuebleGuardado[] =>
-      buscarCandidatos(baseDatos, filtros),
+      buscarCandidatos(baseDatos, filtros, obtenerFechaMinima()),
   };
 }

@@ -1,6 +1,7 @@
 import type { Logger } from "pino";
 import type { RepositorioGrupos } from "../datos/repositorioGrupos.js";
 import { logger as loggerPorDefecto } from "../logs/logger.js";
+import { formatearGruposNoDisponibles } from "../respuestas/formateador.js";
 
 export interface GrupoDisponible {
   id: string;
@@ -97,7 +98,7 @@ export function crearProcesadorComandos(dependencias: DependenciasComandos): Pro
     return `Listo, ya sé dónde buscar: ${total} grupo(s).`;
   };
 
-  return async (texto) => {
+  const ejecutar = async (texto: string): Promise<string | null> => {
     const comando = interpretarComando(texto);
     if (comando === null) {
       return null;
@@ -114,5 +115,14 @@ export function crearProcesadorComandos(dependencias: DependenciasComandos): Pro
       return formatearListaGrupos(ultimaLista, new Set(repositorio.listarActivos()));
     }
     return cambiarSeleccion(comando.tipo, comando.numeros);
+  };
+
+  return async (texto) => {
+    try {
+      return await ejecutar(texto);
+    } catch (error) {
+      registro.warn({ error: String(error) }, "no se pudo consultar los grupos");
+      return formatearGruposNoDisponibles();
+    }
   };
 }

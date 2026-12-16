@@ -65,7 +65,8 @@ describe("buscador", () => {
       crearInmuebleGuardado(2, {
         zona: "Valencia",
         metrajeM2: 3000,
-        precio: 400000,
+        precio: 450000,
+        contactoRemitente: "584120000002",
         publicadoEn: "2026-12-01T10:00:00.000Z",
       }),
       crearInmuebleGuardado(3, {
@@ -97,15 +98,15 @@ describe("buscador", () => {
       logger,
     );
 
-    expect(resultado.total).toBe(3);
-    expect(resultado.resultadosOrdenados.map((item) => item.id)).toEqual([3, 2, 1]);
+    expect(resultado.total).toBe(2);
+    expect(resultado.resultadosOrdenados.map((item) => item.id)).toEqual([3, 2]);
   });
 
   it("registra advertencia cuando el total de coincidencias supera 50", () => {
     const { logger, lineas } = crearLoggerConCaptura();
     const candidatos = Array.from(
       { length: UMBRAL_ADVERTENCIA_COINCIDENCIAS + 1 },
-      (_valor, indice) => crearInmuebleGuardado(indice + 1),
+      (_valor, indice) => crearInmuebleGuardado(indice + 1, { metrajeM2: 100 * (indice + 1), precio: null }),
     );
     const repositorioFalso: RepositorioInmuebles = {
       guardarInmueble: vi.fn(),

@@ -10,6 +10,9 @@ export const NIVELES_LOG = [
   "silent",
 ] as const;
 
+export const MODOS_ACCESO = ["solo-agente", "abierto"] as const;
+export const DIAS_MAXIMOS_POR_DEFECTO = 90;
+
 export type NivelLog = (typeof NIVELES_LOG)[number];
 
 export const MS_DENTRO_DEL_GRUPO_POR_DEFECTO = 0;
@@ -73,6 +76,17 @@ const esquemaEntorno = z.object({
     (valor) => (typeof valor === "string" && valor.trim().length > 0 ? valor.trim() : null),
     z.string().regex(/^\d+$/, "debe contener solo dígitos").nullable(),
   ),
+  ACCESO_PIPO: z.preprocess(
+    (valor) => convertirCadenaConDefecto(valor, "solo-agente"),
+    z.enum(MODOS_ACCESO, { errorMap: () => ({ message: `debe ser uno de: ${MODOS_ACCESO.join(", ")}` }) }),
+  ),
+  DIAS_MAXIMOS_PUBLICACION: z.preprocess(
+    (valor) => convertirEnteroPositivo(valor, DIAS_MAXIMOS_POR_DEFECTO),
+    z
+      .number({ message: "debe ser un entero positivo" })
+      .int("debe ser un entero positivo")
+      .positive("debe ser mayor que cero"),
+  ),
   ENVIO_MS_ENTRE_MENSAJES: z.preprocess(
     (valor) => convertirEnteroPositivo(valor, MS_ENTRE_MENSAJES_POR_DEFECTO),
     z
@@ -109,6 +123,12 @@ export function leerEntorno(variables: Record<string, string | undefined>): Ento
       .map((incidencia) => `${incidencia.path.join(".") || "entorno"}: ${incidencia.message}`)
       .join("; ");
     throw new Error(`Configuración de entorno inválida: ${detalles}`);
+  }
+
+  if (resultado.data.ACCESO_PIPO === "solo-agente" && resultado.data.NUMERO_AGENTE === null) {
+    throw new Error(
+      "Configuración de entorno inválida: NUMERO_AGENTE es obligatorio cuando ACCESO_PIPO es solo-agente",
+    );
   }
 
   return resultado.data;

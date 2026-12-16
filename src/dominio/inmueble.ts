@@ -64,6 +64,7 @@ export const esquemaInmueble = z.object({
     .trim()
     .transform((valor) => (valor.length === 0 ? null : valor))
     .nullable(),
+  nombreContacto: z.string({ message: "nombreContacto debe ser texto o null" }).trim().nullish(),
   descripcion: z
     .string({ required_error: "descripcion es obligatoria" })
     .trim()

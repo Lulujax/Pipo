@@ -23,6 +23,8 @@ describe("leerEntorno", () => {
       IA_API_KEY: "sk-prueba-123",
       IA_MODELO: MODELO_IA_POR_DEFECTO,
       NUMERO_AGENTE: "584121234567",
+      ACCESO_PIPO: "solo-agente",
+      DIAS_MAXIMOS_PUBLICACION: 90,
       ENVIO_MS_ENTRE_MENSAJES: MS_ENTRE_MENSAJES_POR_DEFECTO,
       ENVIO_MS_DENTRO_DEL_GRUPO: MS_DENTRO_DEL_GRUPO_POR_DEFECTO,
       ENVIO_MAX_POR_MINUTO: MAX_MENSAJES_POR_MINUTO_POR_DEFECTO,
@@ -46,10 +48,13 @@ describe("leerEntorno", () => {
     expect(entorno.ENVIO_MAX_POR_MINUTO).toBe(15);
   });
 
-  it("deja NUMERO_AGENTE en null cuando está vacío", () => {
-    const entorno = leerEntorno({ ...VARIABLES_MINIMAS, NUMERO_AGENTE: "   " });
+  it("solo permite dejar NUMERO_AGENTE vacío cuando el acceso es abierto", () => {
+    const entorno = leerEntorno({ ...VARIABLES_MINIMAS, NUMERO_AGENTE: "   ", ACCESO_PIPO: "abierto" });
 
     expect(entorno.NUMERO_AGENTE).toBeNull();
+    expect(() => leerEntorno({ ...VARIABLES_MINIMAS, NUMERO_AGENTE: "" })).toThrowError(/NUMERO_AGENTE/);
+    expect(() => leerEntorno({ ...VARIABLES_MINIMAS, ACCESO_PIPO: "todos" })).toThrowError(/ACCESO_PIPO/);
+    expect(() => leerEntorno({ ...VARIABLES_MINIMAS, DIAS_MAXIMOS_PUBLICACION: "0" })).toThrowError(/DIAS_MAXIMOS/);
   });
 
   it("lanza error si falta IA_API_KEY o está vacía", () => {

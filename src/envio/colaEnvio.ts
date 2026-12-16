@@ -1,16 +1,27 @@
-import type { WAMessage } from "baileys";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { describirTexto, enmascararJid } from "../logs/enmascarar.js";
 import { logger as loggerPorDefecto } from "../logs/logger.js";
+import type { FichaContacto } from "../respuestas/fichaContacto.js";
 
 export const VENTANA_MINUTO_MS = 60_000;
+
+export interface Multimedia {
+  clase: "imagen" | "video";
+  contenido: Buffer;
+  mimetype?: string;
+  miniatura?: string;
+  ancho?: number;
+  alto?: number;
+}
 
 export interface EnvioMensaje {
   chat: string;
   texto: string;
   rutaImagen?: string;
-  reenviar?: WAMessage;
+  textoAjeno?: boolean;
+  multimedia?: Multimedia;
+  ficha?: FichaContacto;
 }
 
 export interface RelojCola {
@@ -64,7 +75,13 @@ const esquemaEnvio = z.object({
     .trim()
     .min(1, "rutaImagen no puede estar vacía")
     .optional(),
-  reenviar: z.custom<WAMessage>((valor) => typeof valor === "object" && valor !== null).optional(),
+  textoAjeno: z.boolean().optional(),
+  multimedia: z
+    .custom<Multimedia>((valor) => Buffer.isBuffer((valor as Multimedia | null)?.contenido), "debe traer contenido")
+    .optional(),
+  ficha: z
+    .object({ nombre: z.string().min(1), telefono: z.string().regex(/^\d{10,15}$/, "teléfono inválido") })
+    .optional(),
 });
 
 const relojSistema: RelojCola = {
@@ -117,21 +134,14 @@ function validarEnvio(envio: unknown): EnvioMensaje {
     throw new Error(`Envío inválido: ${detalles}`);
   }
 
-  if (validado.data.reenviar !== undefined) {
-    return { chat: validado.data.chat, texto: validado.data.texto, reenviar: validado.data.reenviar };
-  }
-
-  if (validado.data.rutaImagen !== undefined) {
-    return {
-      chat: validado.data.chat,
-      texto: validado.data.texto,
-      rutaImagen: validado.data.rutaImagen,
-    };
-  }
-
+  const { chat, texto, rutaImagen, textoAjeno, multimedia, ficha } = validado.data;
   return {
-    chat: validado.data.chat,
-    texto: validado.data.texto,
+    chat,
+    texto,
+    ...(rutaImagen === undefined ? {} : { rutaImagen }),
+    ...(textoAjeno === undefined ? {} : { textoAjeno }),
+    ...(multimedia === undefined ? {} : { multimedia }),
+    ...(ficha === undefined ? {} : { ficha }),
   };
 }
 
@@ -218,7 +228,8 @@ export function crearColaEnvio(opciones: OpcionesColaEnvio): ColaEnvio {
                 destino: enmascararDestinoSeguro(envio.chat),
                 ...describirTexto(envio.texto),
                 tieneImagen: Boolean(envio.rutaImagen),
-                esReenvio: envio.reenviar !== undefined,
+                esFoto: envio.multimedia !== undefined,
+                esFicha: envio.ficha !== undefined,
               },
               "mensaje enviado",
             );

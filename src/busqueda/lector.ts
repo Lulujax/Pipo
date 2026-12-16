@@ -64,7 +64,7 @@ export function crearLector(dependencias: DependenciasLector): Lector {
     }
   };
 
-  return async (tipo, alEmpezar) => {
+  const leerPendientes: Lector = async (tipo, alEmpezar) => {
     const pendientes = repositorio
       .listarPendientes()
       .filter((mensaje) => pareceInmueble(extraerTextoMensaje(mensaje) ?? "", tipo));
@@ -86,5 +86,12 @@ export function crearLector(dependencias: DependenciasLector): Lector {
     const sinLeer = pendientes.length - leidos;
     registro.info({ leidos, sinLeer }, "lectura terminada");
     return { leidos, sinLeer };
+  };
+
+  let turno: Promise<unknown> = Promise.resolve();
+  return (tipo, alEmpezar) => {
+    const lectura = turno.then(() => leerPendientes(tipo, alEmpezar));
+    turno = lectura.catch(() => {});
+    return lectura;
   };
 }

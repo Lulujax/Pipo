@@ -10,6 +10,7 @@ import {
 } from "../dominio/filtros.js";
 import { logger as loggerPorDefecto } from "../logs/logger.js";
 import { puntuarInmueble } from "./puntuacion.js";
+import { elegirVigentes } from "./repetidos.js";
 
 export const UMBRAL_ADVERTENCIA_COINCIDENCIAS = 50;
 
@@ -37,7 +38,8 @@ export function buscarInmuebles(
   const candidatos = repositorio.buscarCandidatos(filtrosValidados);
 
   const puntuados: CandidatoPuntuado[] = [];
-  for (const inmueble of candidatos) {
+  const vigentes = elegirVigentes(candidatos);
+  for (const inmueble of vigentes) {
     const puntos = puntuarInmueble(inmueble, filtrosValidados);
     if (puntos !== null) {
       puntuados.push({
@@ -72,6 +74,7 @@ export function buscarInmuebles(
   loggerInstancia.info(
     {
       candidatos: candidatos.length,
+      sinRepetidosNiVendidos: vigentes.length,
       total,
       tipo: filtrosValidados.tipo,
       operacion: filtrosValidados.operacion,

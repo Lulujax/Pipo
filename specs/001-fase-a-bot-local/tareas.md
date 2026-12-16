@@ -159,3 +159,28 @@
 - Cubre: RF-40
 - Hecho cuando: la IA recibe reglas del negocio, el resumen de la última búsqueda y los últimos 10 mensajes del chat; «envíame solo 1 más» muestra 1 resultado más; un reclamo como «me dijiste 3 y enviaste 2» recibe una respuesta corta y cordial de la IA; el historial sobrevive a un reinicio. Pruebas.
 - [ ] Hecha y probada
+
+## T33. Inmueble repetido en varios grupos
+- Cubre: RF-41
+- Hecho cuando: un mismo inmueble publicado varias veces aparece una vez en los resultados, con la publicación más reciente y cuántos grupos más lo tienen. Pruebas.
+- [ ] Hecha y probada
+
+## T34. Publicaciones borradas y editadas
+- Cubre: RF-42, RF-43
+- Hecho cuando: una publicación borrada para todos deja de aparecer y una editada actualiza sus datos. Pruebas.
+- [ ] Hecha y probada
+
+## T35. Publicaciones vendidas
+- Cubre: RF-44
+- Hecho cuando: un mensaje que diga que un inmueble guardado ya se vendió o alquiló lo marca no disponible sin confirmar. Pruebas.
+- [ ] Hecha y probada
+
+## T36. Explicar la selección y exigir la zona
+- Cubre: RF-45, RF-46
+- Hecho cuando: el resumen dice con qué criterios coinciden los resultados; con zona pedida, nunca sale un inmueble de otra zona. Pruebas.
+- [ ] Hecha y probada
+
+## T37. Ignorar publicaciones viejas
+- Cubre: RF-47
+- Hecho cuando: las publicaciones con más días que el máximo no se leen ni se muestran. Pruebas.
+- [ ] Hecha y probada

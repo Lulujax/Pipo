@@ -42,6 +42,17 @@ describe("comandos de grupos", () => {
     expect(await procesar("necesito 3 grupos de locales")).toBeNull();
   });
 
+  it("sin conexión con los grupos lo explica en vez de fallar", async () => {
+    const sinConexion = crearProcesadorComandos({
+      repositorio,
+      obtenerGrupos: async () => {
+        throw new Error("No hay conexión");
+      },
+    });
+
+    expect(await sinConexion("grupos")).toContain("no tengo conexión con tus grupos");
+  });
+
   it("rechaza ids que no son de grupo", () => {
     expect(() => repositorio.activar(["584121234567"])).toThrow("inválidos");
   });

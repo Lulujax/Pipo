@@ -72,6 +72,7 @@ web_modules/
 
 # Pipo local data and WhatsApp auth
 auth/
+auth-pipo
 data/
 
 # parcel-bundler cache (https://parceljs.org/)

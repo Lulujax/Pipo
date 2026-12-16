@@ -6,6 +6,7 @@ import {
   formatearInmueble,
   formatearAvanceBusqueda,
   formatearCierre,
+  formatearCriterios,
   formatearEstado,
   formatearResumen,
   marcarComoPipo,
@@ -13,6 +14,7 @@ import {
   formatearSinMas,
   formatearSinResultados,
 } from "../src/respuestas/formateador.js";
+import { crearFiltrosBusqueda } from "../src/dominio/filtros.js";
 
 function crearPublicacionBase(
   sobreescritura: Partial<PublicacionInmueble> = {},
@@ -132,21 +134,23 @@ describe("marcarComoPipo", () => {
     expect(() => formatearCierre(5, 6)).toThrowError(/enviada/);
   });
 
-  it("describe el estado: conectado, hace cuánto llegó el último mensaje y los conteos", () => {
+  it("el estado describe las dos conexiones, los grupos, lo pendiente y la IA", () => {
     const ahoraMs = 1_800_000_000_000;
-    const base = { conectado: true, ahoraMs, gruposActivos: 2, pendientes: 27, modeloIa: "gemini" };
+    const con = (conectado: boolean, ultimoMensajeMs: number | null) => ({ conectado, ultimoMensajeMs });
+    const texto = formatearEstado({
+      pipo: con(true, ahoraMs - 125 * 60_000),
+      grupos: con(false, null),
+      ahoraMs,
+      gruposActivos: 2,
+      pendientes: 27,
+      modeloIa: "gemini",
+    });
 
-    const conectado = formatearEstado({ ...base, ultimoMensajeMs: ahoraMs - 125 * 60_000 });
-    expect(conectado).toContain("conectado a WhatsApp");
-    expect(conectado).toContain("hace 2 h 5 min");
-    expect(conectado).toContain("Grupos que leo: 2");
-    expect(conectado).toContain("Publicaciones sin leer: 27");
-    expect(conectado).toContain("IA: gemini");
-
-    expect(formatearEstado({ ...base, ultimoMensajeMs: ahoraMs - 10_000 })).toContain("hace menos de un minuto");
-    expect(formatearEstado({ ...base, ultimoMensajeMs: ahoraMs - 7 * 60_000 })).toContain("hace 7 min");
-    expect(formatearEstado({ ...base, ultimoMensajeMs: null })).toContain("todavía no he recibido");
-    expect(formatearEstado({ ...base, conectado: false, ultimoMensajeMs: null })).toContain("sin conexión");
+    expect(texto).toContain("Mi número: conectado. Último mensaje: hace 2 h 5 min.");
+    expect(texto).toContain("WhatsApp de los grupos: sin conexión. Último mensaje: ninguno desde que me encendieron.");
+    expect(texto).toContain("Grupos que leo: 2");
+    expect(texto).toContain("Publicaciones sin leer: 27");
+    expect(texto).toContain("IA: gemini");
     expect(() => formatearEstado(null as never)).toThrow("obligatorios");
   });
 
@@ -155,5 +159,17 @@ describe("marcarComoPipo", () => {
     expect(formatearAvanceBusqueda(7, 7)).toContain("ya te los envié todos");
     expect(() => formatearAvanceBusqueda(8, 7)).toThrow("válidos");
     expect(() => formatearAvanceBusqueda(-1, 7)).toThrow("válidos");
+  });
+
+  it("dice con qué coinciden los resultados sin prometer el metraje aproximado", () => {
+    const filtros = crearFiltrosBusqueda({ tipo: "galpon", operacion: "venta", zona: "Valencia", metrajeMinimo: 2000, precioMaximo: 150000 });
+
+    expect(formatearResumen(2, 2, 0, filtros)).toBe(
+      "He encontrado 2 resultados que coinciden con: galpón, venta, Valencia, desde 2.000 m², hasta 150.000.",
+    );
+    expect(formatearResumen(7, 5, 0, crearFiltrosBusqueda({ tipo: "casa", metrajeM2: 300 }))).toBe(
+      "He encontrado 7 resultados que coinciden con: casa. Primero van los más cercanos a 300 m². Te envío del 1 al 5. Escribe *más* para ver otros.",
+    );
+    expect(formatearCriterios(crearFiltrosBusqueda({}))).toBe("");
   });
 });

@@ -1,18 +1,11 @@
 import type { FiltrosBusqueda } from "../dominio/filtros.js";
 import type { Inmueble } from "../dominio/inmueble.js";
+import { coincideAlgunaZona } from "./zonas.js";
 
 export const PUNTOS_ZONA = 40;
 export const PUNTOS_METRAJE_MAX = 30;
 export const PUNTOS_PRECIO = 20;
 export const TOLERANCIA_METRAJE = 0.3;
-
-function normalizarTexto(texto: string): string {
-  return texto
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
 
 function calcularPuntosMetraje(
   metrajeInmueble: number | null,
@@ -29,22 +22,6 @@ function calcularPuntosMetraje(
 
   const proporcionCercania = Math.max(0, 1 - diferenciaRelativa / TOLERANCIA_METRAJE);
   return Number((PUNTOS_METRAJE_MAX * proporcionCercania).toFixed(2));
-}
-
-function calcularPuntosZona(
-  zonaInmueble: string,
-  zonaPedida: string | undefined,
-): number {
-  if (zonaPedida === undefined) {
-    return 0;
-  }
-
-  const zonasPedidas = zonaPedida
-    .split(/[,;\/\n]|\s+o\s+/)
-    .map(normalizarTexto)
-    .filter((zona) => zona.length > 0);
-  const inmuebleNormalizada = normalizarTexto(zonaInmueble);
-  return zonasPedidas.some((zona) => inmuebleNormalizada.includes(zona)) ? PUNTOS_ZONA : 0;
 }
 
 export function puntuarInmueble(
@@ -73,6 +50,10 @@ export function puntuarInmueble(
     return null;
   }
 
+  if (filtros.zona !== undefined && !coincideAlgunaZona(inmueble.zona, filtros.zona)) {
+    return null;
+  }
+
   let puntosPrecio = 0;
   if (filtros.precioMaximo !== undefined && inmueble.precio !== null) {
     if (inmueble.precio > filtros.precioMaximo) {
@@ -81,7 +62,7 @@ export function puntuarInmueble(
     puntosPrecio = PUNTOS_PRECIO;
   }
 
-  const puntosZona = calcularPuntosZona(inmueble.zona, filtros.zona);
+  const puntosZona = filtros.zona === undefined ? 0 : PUNTOS_ZONA;
   const puntosMetraje = calcularPuntosMetraje(inmueble.metrajeM2, filtros.metrajeM2);
   const totalPuntos = Number((puntosZona + puntosMetraje + puntosPrecio).toFixed(2));
 

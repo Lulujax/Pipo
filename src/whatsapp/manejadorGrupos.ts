@@ -3,6 +3,7 @@ import path from "node:path";
 import { normalizeMessageContent, type WAMessage } from "baileys";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { mensajeAvisaVenta, type AvisoVenta } from "../busqueda/vendidos.js";
 import type { Inmueble } from "../dominio/inmueble.js";
 import type { RepositorioInmuebles } from "../datos/repositorioInmuebles.js";
 import { describirTexto, enmascararTelefono } from "../logs/enmascarar.js";
@@ -28,6 +29,7 @@ export interface DependenciasManejadorGrupos {
   carpetaFotos?: string;
   logger?: Logger;
   ahora?: () => Date;
+  alAvisarVenta?: (aviso: AvisoVenta) => void;
 }
 
 export type ManejadorGrupos = (mensaje: WAMessage, socket: SocketGrupos) => Promise<void>;
@@ -116,6 +118,7 @@ export function crearManejadorGrupos(dependencias: DependenciasManejadorGrupos):
   const {
     estaActivo,
     extraer,
+    alAvisarVenta,
     repositorio,
     descargarFoto,
     carpetaFotos = CARPETA_FOTOS_POR_DEFECTO,
@@ -200,6 +203,11 @@ export function crearManejadorGrupos(dependencias: DependenciasManejadorGrupos):
 
     const telefonoRemitente = resolverTelefonoRemitente(mensaje.key);
     const contactoRemitente = telefonoRemitente ?? CONTACTO_NO_DISPONIBLE;
+    if (mensajeAvisaVenta(texto)) {
+      registro.info({ idGrupo, idMensaje }, "el mensaje avisa que un inmueble ya se vendió o alquiló");
+      alAvisarVenta?.({ inmueble, contactoRemitente, publicadoEn: calcularFechaPublicacion(mensaje, ahora()) });
+      return;
+    }
     const telefonoContacto = elegirTelefonoContacto(inmueble, telefonoRemitente);
     registro.info(
       { idMensaje, contacto: describirContactoEnmascarado(telefonoContacto) },
